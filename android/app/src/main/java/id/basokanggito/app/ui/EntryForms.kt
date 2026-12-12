@@ -1,7 +1,10 @@
 package id.basokanggito.app.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.BorderStroke
@@ -15,6 +18,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.Role
@@ -34,7 +38,10 @@ import java.util.UUID
 fun SaleForm(date: LocalDate, draft: SaleDraft, onChange: (SaleDraft) -> Unit, saveError: String, real: Boolean = false, editing: Boolean = false, saving: Boolean = false, onDate: ((LocalDate) -> Unit)? = null, customerControl: (@Composable () -> Unit)? = null, extra: @Composable ColumnScope.() -> Unit = {}, onSave: () -> Unit) {
     var attempted by rememberSaveable { mutableStateOf(false) }
     val amount = positiveAmount(draft.amount)
-    FormFrame(total = amount, error = saveError, real = real, saving = saving, onSave = { attempted = true; if (amount != null) onSave() }) {
+    val initialPayment = positiveAmount(draft.paymentAmount)
+    val initialPaymentInvalid = real && draft.paid && !editing && draft.paymentAmount.isNotEmpty() &&
+        (initialPayment == null || (amount != null && initialPayment > amount))
+    FormFrame(total = amount, error = saveError, real = real, saving = saving, onSave = { attempted = true; if (amount != null && !initialPaymentInvalid) onSave() }) {
         if (onDate == null) Text(dateLabel(date), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else BusinessDateControl(date, onDate)
         if (customerControl != null && draft.channel == "Langsung") customerControl()
@@ -56,9 +63,14 @@ fun SaleForm(date: LocalDate, draft: SaleDraft, onChange: (SaleDraft) -> Unit, s
         }
         if (!editing && !draft.paid) Text(stringResource(if (real && draft.channel == "Langsung") R.string.bon_customer_hint else R.string.unpaid_hint), style = MaterialTheme.typography.bodyMedium)
         if (real && draft.paid && !editing) {
-            EntryInput(stringResource(R.string.initial_payment), draft.paymentAmount, { onChange(draft.copy(paymentAmount = it)) }, money = true)
+            val initialPaymentError = when {
+                amount != null && initialPayment != null && initialPayment > amount -> stringResource(R.string.payment_constraint)
+                attempted && draft.paymentAmount.isNotEmpty() && initialPayment == null -> stringResource(R.string.amount_error)
+                else -> null
+            }
+            EntryInput(stringResource(R.string.initial_payment), draft.paymentAmount, { onChange(draft.copy(paymentAmount = it)) }, money = true, error = initialPaymentError)
             Text(stringResource(R.string.initial_payment_hint), style = MaterialTheme.typography.bodyMedium)
-            val received = if (draft.paymentAmount.isEmpty()) amount else positiveAmount(draft.paymentAmount)
+            val received = if (draft.paymentAmount.isEmpty()) amount else initialPayment
             if (amount != null && received != null && received <= amount) MoneyRow(stringResource(R.string.unpaid), amount - received)
         }
         if (real && draft.paid && !editing) PaymentMethod(draft.method) { onChange(draft.copy(method = it)) }
@@ -69,7 +81,9 @@ fun SaleForm(date: LocalDate, draft: SaleDraft, onChange: (SaleDraft) -> Unit, s
 }
 
 @Composable
-fun ExpenseForm(date: LocalDate, lines: List<ExpenseDraftLine>, onChange: (List<ExpenseDraftLine>) -> Unit, saveError: String, real: Boolean = false, saving: Boolean = false, onDate: ((LocalDate) -> Unit)? = null, onSelectItem: ((String) -> Unit)? = null, extra: @Composable ColumnScope.() -> Unit = {}, onSave: () -> Unit) {
+fun ExpenseForm(date: LocalDate, lines: List<ExpenseDraftLine>, onChange: (List<ExpenseDraftLine>) -> Unit, saveError: String, real: Boolean = false, saving: Boolean = false, onDate: ((LocalDate) -> Unit)? = null, onSelectItem: ((String) -> Unit)? = null,
+    scrollState: ScrollState = rememberScrollState(), amountFocusLineId: String = "", onAmountFocusHandled: (String) -> Unit = {},
+    extra: @Composable ColumnScope.() -> Unit = {}, onSave: () -> Unit) {
     var attempted by rememberSaveable { mutableStateOf(false) }
     var removed by rememberSaveable { mutableStateOf<ExpenseDraftLine?>(null) }
     var removedIndex by rememberSaveable { mutableIntStateOf(0) }
@@ -78,7 +92,7 @@ fun ExpenseForm(date: LocalDate, lines: List<ExpenseDraftLine>, onChange: (List<
     val total = expenseTotal(lines)
     val stacked = LocalDensity.current.fontScale > 1.3f
     FormFrame(total, saveError.ifEmpty { if (attempted && total == null) stringResource(R.string.shopping_error) else "" },
-        real = real, saving = saving,
+        real = real, saving = saving, scrollState = scrollState,
         onSave = { attempted = true; if (total != null) onSave() }) {
         if (onDate == null) Text(dateLabel(date), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         else BusinessDateControl(date, onDate)
@@ -121,7 +135,26 @@ fun ExpenseForm(date: LocalDate, lines: List<ExpenseDraftLine>, onChange: (List<
                             description = stringResource(R.string.item_name_accessibility, (index + 1).toString()), onNext = { amountFocus.requestFocus() })
                     }
                     val amountField: @Composable (Modifier) -> Unit = { modifier ->
-                        EntryInput(stringResource(R.string.item_amount), line.amount, updateAmount, modifier.focusRequester(amountFocus), money = true, error = amountError,
+                        val bringAmountIntoView = remember { BringIntoViewRequester() }
+                        var amountPlaced by remember { mutableStateOf(false) }
+                        val focusFromPicker = amountFocusLineId == line.id
+                        val onFocusHandled by rememberUpdatedState(onAmountFocusHandled)
+                        LaunchedEffect(focusFromPicker, amountPlaced) {
+                            if (focusFromPicker && amountPlaced) {
+                                try {
+                                    if (amountFocus.requestFocus()) {
+                                        keyboard?.show()
+                                        bringAmountIntoView.bringIntoView()
+                                    }
+                                } finally {
+                                    onFocusHandled(line.id)
+                                }
+                            }
+                        }
+                        val amountModifier = modifier.focusRequester(amountFocus)
+                            .bringIntoViewRequester(bringAmountIntoView)
+                            .onGloballyPositioned { amountPlaced = true }
+                        EntryInput(stringResource(R.string.item_amount), line.amount, updateAmount, amountModifier, money = true, error = amountError,
                             description = stringResource(R.string.item_amount_accessibility, (index + 1).toString()), onNext = {
                                 if (index < lines.lastIndex) focusId = lines[index + 1].id
                                 else { val next = ExpenseDraftLine(UUID.randomUUID().toString()); onChange(lines + next); focusId = next.id }
@@ -152,10 +185,10 @@ fun ExpenseForm(date: LocalDate, lines: List<ExpenseDraftLine>, onChange: (List<
 }
 
 @Composable
-internal fun FormFrame(total: Long?, error: String, real: Boolean = false, saving: Boolean = false, totalLabel: Int? = null, saveLabel: Int? = null, onSave: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun FormFrame(total: Long?, error: String, real: Boolean = false, saving: Boolean = false, totalLabel: Int? = null, saveLabel: Int? = null, scrollState: ScrollState = rememberScrollState(), onSave: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scrollState).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(Space.medium), content = content)
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = Space.large, vertical = Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {

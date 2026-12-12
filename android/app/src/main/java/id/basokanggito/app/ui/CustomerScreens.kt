@@ -8,7 +8,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -45,7 +47,8 @@ internal fun CustomerSaleControl(draft: SaleDraft, onChange: (SaleDraft) -> Unit
 @Composable
 internal fun CustomersScreen(state: NotebookState, selectedId: String, picking: Boolean, error: String,
     onSelect: (Customer) -> Unit, onAdd: () -> Unit, onEdit: (Customer) -> Unit, onRecord: (BookRecord) -> Unit,
-    onPayment: (BookRecord) -> Unit, onReview: (Customer) -> Unit, onReopen: (Customer) -> Unit) {
+    onPayment: (BookRecord) -> Unit, onReview: (Customer) -> Unit, onReopen: (Customer) -> Unit,
+    listState: LazyListState = rememberLazyListState()) {
     var search by rememberSaveable(picking) { mutableStateOf("") }
     var archived by rememberSaveable { mutableStateOf(false) }
     val customers = state.customers.filter {
@@ -59,7 +62,7 @@ internal fun CustomersScreen(state: NotebookState, selectedId: String, picking: 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val split = maxWidth >= 840.dp && !picking
         val list: @Composable (Modifier) -> Unit = { modifier ->
-            LazyColumn(modifier.testTag("customer-list"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            LazyColumn(modifier.testTag("customer-list"), state = listState, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 item {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 OutlinedTextField(search, { search = it }, singleLine = true,

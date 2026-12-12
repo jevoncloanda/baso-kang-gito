@@ -2,6 +2,7 @@ package id.basokanggito.app.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -29,6 +30,13 @@ import kotlinx.coroutines.launch
 
 private fun displayChannel(code: String) = SalesChannels[ChannelCodes.indexOf(code).coerceAtLeast(0)]
 private fun channelCode(label: String) = ChannelCodes[SalesChannels.indexOf(label).coerceAtLeast(0)]
+internal fun shouldRestoreCustomerForm(savedRoute: String, restoredRoute: String): Boolean {
+    if (savedRoute == "customer_form") return true
+    val activeRoutes = setOf("sale", "expense", "receipt", "catalog_picker", "detail", "shopping_recap")
+    if (restoredRoute in activeRoutes) return false
+    if (savedRoute in activeRoutes || savedRoute in setOf("customers", "customer_picker", "recap")) return false
+    return true
+}
 internal fun presentation(state: NotebookState): List<JournalEntry> = state.records.flatMap { record ->
     val immediate = record.receipts.firstOrNull { it.id == record.initialReceiptId && !it.voided && !record.voided &&
         record.kind == "sale" && record.channel == "langsung" && it.date == record.date && it.amount == record.amount }
@@ -89,6 +97,13 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
     var createSale by rememberSaveable { mutableStateOf("") }
     var createExpense by rememberSaveable { mutableStateOf("") }
     var catalogLineId by rememberSaveable { mutableStateOf("") }
+    var catalogAmountFocusId by rememberSaveable(recordId) { mutableStateOf("") }
+    val expenseScroll = key(recordId) { rememberScrollState() }
+    val journalScroll = key(journalDateText) { rememberScrollState() }
+    val customerListState = rememberLazyListState()
+    val customerPickerListState = rememberLazyListState()
+    var pendingAggregateId by rememberSaveable { mutableStateOf("") }
+    var detailActionCompleted by rememberSaveable { mutableIntStateOf(0) }
     var selectCreatedCatalog by rememberSaveable { mutableStateOf(false) }
     var appliedNavigationSession by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -128,7 +143,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
             if (draftKind == "sale") createSale = "" else createExpense = ""
         }
         sale = SaleDraft(); expense = arrayListOf(ExpenseDraftLine(newId()))
-        draftKind = ""; recoveredEdit = ""; reason = ""; baseVersion = 0; recordId = newId(); route = "journal"
+        draftKind = ""; recoveredEdit = ""; reason = ""; baseVersion = 0; recordId = newId(); pendingAggregateId = ""; route = "journal"
         model.draft("")
         if (createSale.isNotEmpty() || createExpense.isNotEmpty()) persist()
     }
@@ -165,11 +180,12 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
             // A retained StateFlow can still contain the previous draft immediately after recreation.
             // Wait for queued draft writes and read Room before initializing the restored form.
             val metadata = model.withDrafts { repository.dao.metadata().associate { it.key to it.value } }
+            val savedRoute = if (metadata["restoredAt"] != null) "journal" else route
             if (metadata["restoredAt"] != null) {
                 route = "journal"; selectedId = ""; selectedCustomerId = ""; customerDraft = ""
                 sale = SaleDraft(); expense = arrayListOf(ExpenseDraftLine(newId()))
                 draftKind = ""; recoveredEdit = ""; reason = ""; baseVersion = 0; recordId = newId()
-                receiptAmount = ""; receiptId = newId(); createSale = ""; createExpense = ""
+                receiptAmount = ""; receiptId = newId(); createSale = ""; createExpense = ""; pendingAggregateId = ""
             }
             metadata["draft"]?.takeIf { it.isNotEmpty() }?.let { raw ->
                 runCatching {
@@ -189,9 +205,14 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
             } else metadata["draft"]?.takeIf { it.isNotEmpty() }?.let { raw ->
                 runCatching {
                     val draft = JSONObject(raw)
+                    val returningToPicker = route == "catalog_picker" && recordId == draft.getString("id")
                     restoreDraft(draft)
                     if (route != "shopping_recap") {
-                        route = draft.getString("route").takeIf { it in listOf("sale", "expense", "receipt") } ?: "journal"
+                        route = when (val draftRoute = draft.getString("route")) {
+                            "sale", "expense", "receipt" -> draftRoute
+                            "catalog_picker" -> if (returningToPicker && expense.any { it.id == catalogLineId }) "catalog_picker" else "expense"
+                            else -> "journal"
+                        }
                         if (baseVersion == 0 && state.records.any { it.id == recordId }) { selectedId = recordId; route = "detail" }
                     }
                 }.onFailure { model.error.value = "draft_unreadable" }
@@ -200,7 +221,13 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                 runCatching { restorePayment(JSONObject(raw)) }.onFailure { model.error.value = "draft_unreadable" }
             }
             metadata["customerDraft"]?.takeIf { it.isNotEmpty() }?.let { raw ->
-                runCatching { JSONObject(raw).getString("id"); customerDraft = raw; route = "customer_form" }.onFailure { model.error.value = "draft_unreadable" }
+                runCatching {
+                    JSONObject(raw).getString("id")
+                    customerDraft = raw
+                    if (shouldRestoreCustomerForm(savedRoute = savedRoute, restoredRoute = route)) {
+                        route = "customer_form"
+                    }
+                }.onFailure { model.error.value = "draft_unreadable" }
             }
             draftLoaded = true
         }
@@ -209,7 +236,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
         if (draftLoaded && navigationSession.isNotEmpty() && navigationSession != appliedNavigationSession) {
             model.withDrafts { Unit }
             route = "journal"; selectedId = ""; selectedCustomerId = ""; detailReturn = "journal"
-            showBackup = false; securityScreen = ""; notice = false; keyboard?.hide()
+            showBackup = false; securityScreen = ""; notice = false; pendingAggregateId = ""; keyboard?.hide()
             journalDateText = businessToday().toString(); appliedNavigationSession = navigationSession
         }
     }
@@ -238,7 +265,11 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
         }
     }
     fun selectCatalog(item: CatalogItem) {
-        expense = ArrayList(expense.map { if (it.id == catalogLineId) it.copy(name = item.name, masterId = item.id) else it })
+        val lineId = catalogLineId
+        if (route != "catalog_picker" || expense.none { it.id == lineId }) return
+        expense = ArrayList(expense.map { if (it.id == lineId) it.copy(name = item.name, masterId = item.id) else it })
+        catalogLineId = ""
+        catalogAmountFocusId = lineId
         route = "expense"; model.error.value = ""; persist()
     }
     LaunchedEffect(savedCatalog) {
@@ -251,9 +282,9 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
         saved?.let {
             if (createSale.isNotEmpty() && JSONObject(createSale).getString("id") == it.id) createSale = ""
             if (createExpense.isNotEmpty() && JSONObject(createExpense).getString("id") == it.id) createExpense = ""
-            selectedId = it.id; dateText = it.date; route = "detail"; notice = true
+            selectedId = it.id; dateText = it.date; route = "detail"; notice = true; detailActionCompleted++
             sale = SaleDraft(); expense = arrayListOf(ExpenseDraftLine(newId())); draftKind = ""; reason = ""; baseVersion = 0; recordId = newId()
-            recoveredEdit = ""
+            recoveredEdit = ""; pendingAggregateId = ""
             val recovery = repository.dao.meta("paymentRecovery")?.takeIf { it.isNotEmpty() }?.let(::JSONObject)
             if (recovery != null && recovery.getString("recordId") == it.id) restorePayment(recovery) else if (createSale.isNotEmpty() || createExpense.isNotEmpty()) persist() else model.draft("")
             keyboard?.hide(); model.saved.value = null
@@ -261,6 +292,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
     }
     fun back() {
         keyboard?.hide()
+        pendingAggregateId = ""
         if (route == "shopping_recap") {
             if (shoppingSpendKey.isEmpty()) route = "journal" else shoppingSpendKey = ""
             return
@@ -268,7 +300,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
         route = when (route) {
             "customer_form" -> JSONObject(customerDraft).optString("returnTo", "customers")
             "customer_picker" -> "sale"
-            "catalog_picker" -> "expense"
+            "catalog_picker" -> { catalogLineId = ""; "expense" }
             "customers" -> { selectedCustomerId = ""; "customers" }
             "receipt" -> "detail"
             "detail" -> detailReturn
@@ -278,7 +310,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
     }
     fun begin(kind: String, record: BookRecord? = null) {
         if (protectDraft()) return
-        model.error.value = ""; notice = false
+        model.error.value = ""; notice = false; pendingAggregateId = ""
         if (record != null) {
             recoveredEdit = ""
             recordId = record.id; baseVersion = record.version; dateText = record.date; reason = ""
@@ -386,22 +418,65 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
             }) { padding ->
                 Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
                     when (route) {
-                        "sale" -> SaleForm(date, sale, { changed ->
-                            val aggregate = if (baseVersion == 0 && changed.channel != "Langsung") state.records.find { !it.voided && it.kind == "sale" && it.date == dateText && it.channel == channelCode(changed.channel) } else null
-                            if (aggregate != null) begin("sale", aggregate) else { sale = changed; persist() }
-                        }, formError, real = true, editing = baseVersion > 0, saving = saving, onDate = { dateText = it.toString(); persist() }, customerControl = {
-                            CustomerSaleControl(sale, { sale = it; persist() }, { route = "customer_picker"; persist() })
-                        }, extra = {
-                            if (baseVersion > 0) EntryInput(stringResource(R.string.correction_reason), reason, { reason = it; persist() })
-                            TextButton(onClick = ::discardForm, enabled = !saving) { Text(stringResource(R.string.discard_draft)) }
-                        }) {
-                            val data = JSONObject().put("date", dateText).put("amount", sale.amount).put("channel", channelCode(sale.channel)).put("customer", sale.customer).put("customerId", sale.customerId ?: JSONObject.NULL).put("note", sale.note)
-                            if (baseVersion == 0) data.put("paid", sale.paid).apply { if (sale.paid) { put("receiptId", newId()).put("method", sale.method); if (sale.paymentAmount.isNotEmpty()) put("paymentAmount", sale.paymentAmount) } }
-                            else data.put("reason", reason)
-                            model.submit("save_sale", recordId, baseVersion, data)
+                        "sale" -> {
+                            SaleForm(date, sale, { changed ->
+                                val aggregate = if (baseVersion == 0 && changed.channel != sale.channel && changed.channel != "Langsung") {
+                                    state.records.find { !it.voided && it.kind == "sale" && it.date == dateText && it.channel == channelCode(changed.channel) }
+                                } else null
+                                if (aggregate != null) {
+                                    pendingAggregateId = aggregate.id
+                                } else {
+                                    sale = changed; persist()
+                                }
+                            }, formError, real = true, editing = baseVersion > 0, saving = saving, onDate = { dateText = it.toString(); persist() }, customerControl = {
+                                CustomerSaleControl(sale, { sale = it; persist() }, { route = "customer_picker"; persist() })
+                            }, extra = {
+                                if (baseVersion > 0) EntryInput(stringResource(R.string.correction_reason), reason, { reason = it; persist() })
+                                TextButton(onClick = ::discardForm, enabled = !saving) { Text(stringResource(R.string.discard_draft)) }
+                            }) {
+                                val data = JSONObject().put("date", dateText).put("amount", sale.amount).put("channel", channelCode(sale.channel)).put("customer", sale.customer).put("customerId", sale.customerId ?: JSONObject.NULL).put("note", sale.note)
+                                if (baseVersion == 0) data.put("paid", sale.paid).apply { if (sale.paid) { put("receiptId", newId()).put("method", sale.method); if (sale.paymentAmount.isNotEmpty()) put("paymentAmount", sale.paymentAmount) } }
+                                else data.put("reason", reason)
+                                model.submit("save_sale", recordId, baseVersion, data)
+                            }
+                            if (pendingAggregateId.isNotEmpty()) {
+                                val aggregate = state.records.find { it.id == pendingAggregateId && !it.voided }
+                                if (aggregate != null) {
+                                    AlertDialog(
+                                        onDismissRequest = { pendingAggregateId = "" },
+                                        title = { Text(stringResource(R.string.platform_aggregate_title)) },
+                                        text = {
+                                            Text(stringResource(
+                                                R.string.platform_aggregate_body,
+                                                channelLabel(displayChannel(aggregate.channel)),
+                                                dateLabel(LocalDate.parse(aggregate.date)),
+                                                rupiah(aggregate.amount),
+                                            ))
+                                        },
+                                        confirmButton = {
+                                            Button(onClick = { pendingAggregateId = ""; begin("sale", aggregate) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                                Text(stringResource(R.string.open_for_correction))
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = { pendingAggregateId = "" }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                                Text(stringResource(R.string.keep_current_entry))
+                                            }
+                                        },
+                                    )
+                                }
+                            }
                         }
                         "expense" -> ExpenseForm(date, expense, { expense = ArrayList(it); persist() }, formError, real = true, saving = saving, onDate = { dateText = it.toString(); persist() },
-                            onSelectItem = { catalogLineId = it; route = "catalog_picker"; persist() }, extra = {
+                            onSelectItem = {
+                                keyboard?.hide()
+                                catalogAmountFocusId = ""
+                                catalogLineId = it
+                                route = "catalog_picker"
+                                persist()
+                            }, scrollState = expenseScroll,
+                            amountFocusLineId = catalogAmountFocusId,
+                            onAmountFocusHandled = { if (catalogAmountFocusId == it) catalogAmountFocusId = "" }, extra = {
                             if (baseVersion > 0) EntryInput(stringResource(R.string.correction_reason), reason, { reason = it; persist() })
                             TextButton(onClick = ::discardForm, enabled = !saving) { Text(stringResource(R.string.discard_draft)) }
                         }) {
@@ -435,7 +510,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                             model.submit("add_receipt", recordId, baseVersion, JSONObject().put("id", receiptId).put("date", receiptDate).put("amount", receiptAmount).put("method", receiptMethod).put("reason", "Payment received"))
                         }
                         "detail" -> selected?.let { record ->
-                            RecordDetail(record, state, notice, formError, saving, onCorrectDate = { target, date, why, expected ->
+                            RecordDetail(record, state, notice, formError, saving, actionCompleted = detailActionCompleted, onClearError = { model.error.value = "" }, onCorrectDate = { target, date, why, expected ->
                                 val data = JSONObject().put("date", date).put("reason", why)
                                 if (target.isNotEmpty()) data.put("receiptId", target)
                                 model.submit("correct_date", record.id, expected, data)
@@ -452,7 +527,8 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                                 else selectedCustomerId = customer.id
                             }, onAdd = { beginCustomer() }, onEdit = { beginCustomer(it) }, onRecord = { selectedId = it.id; detailReturn = "customers"; route = "detail"; notice = false },
                             onPayment = { detailReturn = "customers"; receive(it) }, onReview = { customer -> model.review(customer.id) { success -> if (!success) model.error.value = "server_version_unavailable" } },
-                            onReopen = { customer -> model.reopenCustomer(customer.id) { edit -> changeCustomerDraft(edit.json().put("returnTo", "customers")); route = "customer_form" } })
+                            onReopen = { customer -> model.reopenCustomer(customer.id) { edit -> changeCustomerDraft(edit.json().put("returnTo", "customers")); route = "customer_form" } },
+                            listState = if (route == "customer_picker") customerPickerListState else customerListState)
                         "customer_form" -> if (customerDraft.isNotEmpty()) CustomerForm(JSONObject(customerDraft), formError, saving, ::changeCustomerDraft,
                             onDiscard = { val target = JSONObject(customerDraft).optString("returnTo", "customers"); customerDraft = ""; model.customerDraft(""); route = target; model.error.value = "" },
                             onSave = {
@@ -494,6 +570,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                                         shoppingSpendKey = ""
                                         route = "shopping_recap"
                                     },
+                                    scrollState = journalScroll,
                                 )
                             }
                         }
@@ -547,9 +624,18 @@ internal fun PaymentMethod(method: String, onMethod: (String) -> Unit) {
 
 @Composable
 private fun ReceiptForm(date: LocalDate, amount: String, method: String, error: String, record: BookRecord?, customer: Customer?, saving: Boolean, recoveryCount: Int, onDiscard: () -> Unit, onDate: (LocalDate) -> Unit, onAmount: (String) -> Unit, onMethod: (String) -> Unit, onSave: () -> Unit) {
+    var attempted by rememberSaveable { mutableStateOf(false) }
     val remaining = record?.let { it.amount - it.received }
     val entered = positiveAmount(amount)
-    FormFrame(total = entered, error = error, real = true, saving = saving, totalLabel = R.string.bon_new_payment, saveLabel = R.string.save_payment, onSave = onSave) {
+    val paymentError = when {
+        remaining != null && entered != null && entered > remaining -> stringResource(R.string.payment_constraint)
+        attempted && entered == null -> stringResource(R.string.amount_error)
+        else -> null
+    }
+    FormFrame(total = entered, error = error, real = true, saving = saving, totalLabel = R.string.bon_new_payment, saveLabel = R.string.save_payment, onSave = {
+        attempted = true
+        if (entered != null && (remaining == null || entered <= remaining)) onSave()
+    }) {
         if (record != null) Surface(shape = MaterialTheme.shapes.large) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
@@ -564,7 +650,7 @@ private fun ReceiptForm(date: LocalDate, amount: String, method: String, error: 
             }
         }
         EntryInput(stringResource(R.string.receipt_amount), amount, onAmount, money = true, prominent = true,
-            error = if (remaining != null && entered != null && entered > remaining) stringResource(R.string.payment_constraint) else null,
+            error = paymentError,
             imeAction = androidx.compose.ui.text.input.ImeAction.Done)
         SectionTitle(stringResource(R.string.payment_date))
         BusinessDateControl(date, onDate)
@@ -580,7 +666,7 @@ private fun ReceiptForm(date: LocalDate, amount: String, method: String, error: 
 }
 
 @Composable
-private fun RecordDetail(record: BookRecord, state: NotebookState, notice: Boolean, error: String, saving: Boolean, onCorrectDate: (String, String, String, Int) -> Unit, onEdit: () -> Unit, onReceipt: () -> Unit, onVoid: (String, String, Int) -> Unit, onUseServer: () -> Unit, onReopen: () -> Unit, onReopenPayment: () -> Unit) {
+internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Boolean, error: String, saving: Boolean, actionCompleted: Int = 0, onClearError: () -> Unit = {}, onCorrectDate: (String, String, String, Int) -> Unit, onEdit: () -> Unit, onReceipt: () -> Unit, onVoid: (String, String, Int) -> Unit, onUseServer: () -> Unit, onReopen: () -> Unit, onReopenPayment: () -> Unit) {
     var voidTarget by rememberSaveable(record.id) { mutableStateOf<String?>(null) }
     var voidVersion by rememberSaveable(record.id) { mutableIntStateOf(record.version) }
     var reason by rememberSaveable(record.id) { mutableStateOf("") }
@@ -588,8 +674,20 @@ private fun RecordDetail(record: BookRecord, state: NotebookState, notice: Boole
     var correctedDate by rememberSaveable(record.id) { mutableStateOf(record.date) }
     var dateVersion by rememberSaveable(record.id) { mutableIntStateOf(record.version) }
     var dateReason by rememberSaveable(record.id) { mutableStateOf("") }
+    var lastHandledCompleted by rememberSaveable(record.id) { mutableIntStateOf(actionCompleted) }
+    LaunchedEffect(actionCompleted) {
+        if (actionCompleted != lastHandledCompleted) {
+            lastHandledCompleted = actionCompleted
+            dateTarget = null; voidTarget = null; dateReason = ""; reason = ""
+        }
+    }
     fun correctDate(target: String, date: String) {
+        onClearError()
         dateTarget = target; correctedDate = date; dateVersion = record.version; dateReason = ""; voidTarget = null
+    }
+    fun startVoid(target: String) {
+        onClearError()
+        voidTarget = target; voidVersion = record.version; reason = ""; dateTarget = null
     }
     val failed = state.pending.firstOrNull { it.recordId == record.id && it.state == "failed" }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -624,7 +722,7 @@ private fun RecordDetail(record: BookRecord, state: NotebookState, notice: Boole
                     TextButton(onClick = onReopenPayment) { Text(stringResource(R.string.review_payment)) }
                 }
             }
-            if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+            if (error.isNotEmpty() && dateTarget == null && voidTarget == null) Text(error, color = MaterialTheme.colorScheme.error)
             if (record.customer.isNotBlank()) Text(stringResource(R.string.customer_value, record.customer))
             if (record.note.isNotBlank()) Text(record.note)
             if (record.kind == "expense") record.items.forEach { MoneyRow(it.name, it.amount) }
@@ -638,7 +736,7 @@ private fun RecordDetail(record: BookRecord, state: NotebookState, notice: Boole
                         if (payment.voided) Text(stringResource(R.string.voided))
                         else if (!record.voided) {
                             TextButton(onClick = { correctDate(payment.id, payment.date) }, enabled = failed == null && !saving, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.correct_payment_date)) }
-                            TextButton(onClick = { voidTarget = payment.id; voidVersion = record.version }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.void_payment)) }
+                            TextButton(onClick = { startVoid(payment.id) }, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.void_payment)) }
                         }
                     }
                 }
@@ -646,24 +744,77 @@ private fun RecordDetail(record: BookRecord, state: NotebookState, notice: Boole
             }
             if (!record.voided) {
                 TextButton(onClick = { correctDate("", record.date) }, enabled = failed == null && !saving, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.correct_business_date)) }
-                Button(onClick = onEdit, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.edit_record)) }
-                TextButton(onClick = { voidTarget = ""; voidVersion = record.version }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text(stringResource(R.string.void_record)) }
+                Button(onClick = onEdit, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.edit_record)) }
+                TextButton(onClick = { startVoid("") }, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.void_record)) }
             }
-            if (dateTarget != null) {
-                SectionTitle(stringResource(if (dateTarget!!.isEmpty()) R.string.correct_business_date else R.string.correct_payment_date))
-                Text(stringResource(R.string.date_correction_hint))
-                BusinessDateControl(LocalDate.parse(correctedDate)) { correctedDate = it.toString() }
-                EntryInput(stringResource(R.string.correction_reason), dateReason, { dateReason = it })
-                Button(onClick = { onCorrectDate(dateTarget!!, correctedDate, dateReason, dateVersion); dateTarget = null },
-                    enabled = dateReason.isNotBlank() && !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.save_date_correction)) }
-                TextButton(onClick = { dateTarget = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) }
+        }
+        dateTarget?.let { target ->
+            val payment = if (target.isEmpty()) null else record.receipts.firstOrNull { it.id == target }
+            val targetLabel = if (target.isEmpty()) {
+                val entryLabel = if (record.kind == "expense") stringResource(R.string.shopping) else stringResource(R.string.sale_title, channelLabel(displayChannel(record.channel)))
+                "$entryLabel · ${dateLabel(LocalDate.parse(record.date))}"
+            } else {
+                "${rupiah(payment?.amount ?: 0L)} · ${dateLabel(LocalDate.parse(payment?.date ?: correctedDate))}"
             }
-            if (voidTarget != null) {
-                Text(stringResource(if (voidTarget!!.isEmpty()) R.string.void_effect else R.string.void_payment_effect, rupiah(if (voidTarget!!.isEmpty()) record.received else record.receipts.first { it.id == voidTarget }.amount)))
-                EntryInput(stringResource(R.string.correction_reason), reason, { reason = it })
-                Button(onClick = { onVoid(voidTarget!!, reason, voidVersion); voidTarget = null }, enabled = reason.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError), modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.confirm_void)) }
-                TextButton(onClick = { voidTarget = null }) { Text(stringResource(R.string.cancel)) }
+            AlertDialog(
+                onDismissRequest = { if (!saving) { dateTarget = null; onClearError() } },
+                title = { Text(stringResource(if (target.isEmpty()) R.string.correct_business_date else R.string.correct_payment_date)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                        Text(targetLabel, style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.date_correction_hint), style = MaterialTheme.typography.bodyMedium)
+                        BusinessDateControl(LocalDate.parse(correctedDate)) { correctedDate = it.toString() }
+                        EntryInput(stringResource(R.string.correction_reason), dateReason, { dateReason = it }, imeAction = androidx.compose.ui.text.input.ImeAction.Done)
+                        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { onCorrectDate(target, correctedDate, dateReason, dateVersion) },
+                        enabled = dateReason.isNotBlank() && !saving,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.save_date_correction)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { dateTarget = null; onClearError() }, enabled = !saving, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                },
+            )
+        }
+        voidTarget?.let { target ->
+            val payment = if (target.isEmpty()) null else record.receipts.firstOrNull { it.id == target }
+            val targetLabel = if (target.isEmpty()) {
+                val entryLabel = if (record.kind == "expense") stringResource(R.string.shopping) else stringResource(R.string.sale_title, channelLabel(displayChannel(record.channel)))
+                "$entryLabel · ${rupiah(record.amount)}"
+            } else {
+                "${rupiah(payment?.amount ?: 0L)} · ${dateLabel(LocalDate.parse(payment?.date ?: record.date))}"
             }
+            AlertDialog(
+                onDismissRequest = { if (!saving) { voidTarget = null; onClearError() } },
+                title = { Text(stringResource(if (target.isEmpty()) R.string.void_record else R.string.void_payment)) },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                        Text(targetLabel, style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(if (target.isEmpty()) R.string.void_effect else R.string.void_payment_effect, rupiah(if (target.isEmpty()) record.received else payment?.amount ?: 0L)), style = MaterialTheme.typography.bodyMedium)
+                        EntryInput(stringResource(R.string.correction_reason), reason, { reason = it }, imeAction = androidx.compose.ui.text.input.ImeAction.Done)
+                        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { onVoid(target, reason, voidVersion) },
+                        enabled = reason.isNotBlank() && !saving,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) { Text(stringResource(R.string.confirm_void)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { voidTarget = null; onClearError() }, enabled = !saving, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.cancel))
+                    }
+                },
+            )
         }
     }
 }

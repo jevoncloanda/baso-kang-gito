@@ -56,14 +56,16 @@ fun EntryInput(
 ) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val formatError = if (money && value.isNotEmpty() && !value.all(Char::isDigit)) stringResource(R.string.rupiah_format_error) else null
+    val resolvedError = formatError ?: error
     OutlinedTextField(
-        value = value, onValueChange = onChange,
+        value = value, onValueChange = { onChange(if (money) normalizeRupiahInput(it) else it) },
         label = { Text(label) }, singleLine = true,
         textStyle = if (prominent) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.bodyLarge,
         prefix = if (money) ({ Text(stringResource(R.string.currency_symbol), style = if (prominent) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 6.dp)) }) else null,
         visualTransformation = if (money) RupiahGrouping else VisualTransformation.None,
-        isError = error != null,
-        supportingText = error?.let { { Text(it) } },
+        isError = resolvedError != null,
+        supportingText = resolvedError?.let { { Text(it) } },
         keyboardOptions = KeyboardOptions(keyboardType = if (money) KeyboardType.Number else KeyboardType.Text, imeAction = imeAction),
         keyboardActions = KeyboardActions(onNext = { if (onNext != null) onNext() else focus.moveFocus(FocusDirection.Next) }, onDone = { keyboard?.hide(); focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(
@@ -128,6 +130,19 @@ internal fun BonBalanceSummary(total: Number, received: Number, outstanding: Num
             Column(Modifier.weight(1f)) { metric(totalLabel, total) }
             Column(Modifier.weight(1f)) { metric(R.string.bon_previously_paid, received) }
         }
+    }
+}
+
+internal fun normalizeRupiahInput(raw: String): String {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ""
+    if (trimmed.all(Char::isDigit)) return trimmed
+    val withoutPrefix = trimmed.replace(Regex("^(?:Rp\\.?|IDR)[\\s\\u00A0]*", RegexOption.IGNORE_CASE), "")
+    val withoutZeroCents = withoutPrefix.replace(Regex(",(?:00|-)$"), "")
+    return when {
+        withoutZeroCents.matches(Regex("^[0-9]+$")) -> withoutZeroCents
+        withoutZeroCents.matches(Regex("^[1-9][0-9]{0,2}(?:\\.[0-9]{3})+$")) -> withoutZeroCents.replace(".", "")
+        else -> raw
     }
 }
 

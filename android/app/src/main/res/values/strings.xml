@@ -355,4 +355,9 @@
     <string name="app_update_available">Version %1$s is available</string>
     <string name="app_update_recommended">Update to version %1$s is recommended</string>
     <string name="app_compatibility_unknown">Server compatibility could not be checked. Local entries are kept.</string>
+    <string name="platform_aggregate_title">Daily total already exists</string>
+    <string name="platform_aggregate_body">%1$s on %2$s already has a daily total of %3$s. Open it for correction? Your current entry stays intact if you keep editing.</string>
+    <string name="open_for_correction">Open for correction</string>
+    <string name="keep_current_entry">Keep current entry</string>
+    <string name="rupiah_format_error">Use whole rupiah digits only (for example, 25000 or Rp 25.000). Decimal or ambiguous formats are not accepted.</string>
 </resources>

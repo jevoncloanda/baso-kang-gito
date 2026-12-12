@@ -354,4 +354,9 @@
     <string name="app_update_available">Versi %1$s tersedia</string>
     <string name="app_update_recommended">Disarankan memperbarui ke versi %1$s</string>
     <string name="app_compatibility_unknown">Kecocokan dengan server belum dapat diperiksa. Catatan lokal tetap tersimpan.</string>
+    <string name="platform_aggregate_title">Total harian sudah ada</string>
+    <string name="platform_aggregate_body">%1$s pada %2$s sudah memiliki total harian sebesar %3$s. Buka untuk dikoreksi? Isian Anda saat ini tetap aman jika memilih tetap di sini.</string>
+    <string name="open_for_correction">Buka untuk koreksi</string>
+    <string name="keep_current_entry">Pertahankan isian</string>
+    <string name="rupiah_format_error">Gunakan angka rupiah bulat saja (contoh: 25000 atau Rp 25.000). Format desimal atau meragukan tidak dapat digunakan.</string>
 </resources>

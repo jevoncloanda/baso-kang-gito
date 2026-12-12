@@ -25,8 +25,8 @@ android {
         applicationId = "id.basokanggito.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.0.4"
+        versionCode = 5
+        versionName = "0.0.5"
         buildConfigField("String", "UPDATE_CERTIFICATE_SHA256", "\"$updateCertificate\"")
         testInstrumentationRunner = "id.basokanggito.app.NotebookTestRunner"
     }
@@ -35,10 +35,17 @@ android {
 
     signingConfigs {
         create("production") {
-            storeFile = file(localConfig.getProperty("bookkeeping.signingStoreFile"))
+            val signingStoreFile = localConfig.getProperty("bookkeeping.signingStoreFile")
+                ?: localConfig.getProperty("bookkeeping.signing.storeFile")
+            if (!signingStoreFile.isNullOrBlank()) {
+                storeFile = file(signingStoreFile)
+            }
             storePassword = localConfig.getProperty("bookkeeping.signingStorePassword")
+                ?: localConfig.getProperty("bookkeeping.signing.storePassword")
             keyAlias = localConfig.getProperty("bookkeeping.signingKeyAlias")
+                ?: localConfig.getProperty("bookkeeping.signing.keyAlias")
             keyPassword = localConfig.getProperty("bookkeeping.signingKeyPassword")
+                ?: localConfig.getProperty("bookkeeping.signing.keyPassword")
         }
     }
 

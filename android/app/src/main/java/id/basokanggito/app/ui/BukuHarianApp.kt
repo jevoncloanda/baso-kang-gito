@@ -1,6 +1,7 @@
 package id.basokanggito.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -39,10 +40,11 @@ internal fun Journal(
     onEntry: (JournalEntry) -> Unit,
     realTotals: BookTotals? = null,
     onShoppingRecap: (() -> Unit)? = null,
+    scrollState: ScrollState = key(date) { rememberScrollState() },
 ) {
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val split = maxWidth >= 840.dp
-        Column(Modifier.widthIn(max = 1200.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Space.medium, vertical = Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        Column(Modifier.widthIn(max = 1200.dp).fillMaxSize().verticalScroll(scrollState).padding(horizontal = Space.medium, vertical = Space.small), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             if (realTotals == null) DateSelector(date, onDate) else BusinessDateControl(date, onDate)
             if (split) {
                 Row(Modifier.fillMaxWidth().testTag("journal-expanded"), horizontalArrangement = Arrangement.spacedBy(Space.section), verticalAlignment = Alignment.Top) {
