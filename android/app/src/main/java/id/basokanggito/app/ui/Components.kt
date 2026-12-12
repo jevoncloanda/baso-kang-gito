@@ -124,6 +124,7 @@ fun EntryInput(
     label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier,
     money: Boolean = false, error: String? = null, prominent: Boolean = false,
     description: String? = null, imeAction: ImeAction = ImeAction.Next, onNext: (() -> Unit)? = null,
+    leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -136,6 +137,7 @@ fun EntryInput(
         label = { Text(label) }, singleLine = true,
         textStyle = if (money) baseStyle.copy(fontFeatureSettings = "tnum") else baseStyle,
         prefix = if (money) ({ Text(stringResource(R.string.currency_symbol), style = if (prominent) MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium) else MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp)) }) else null,
+        leadingIcon = leadingIcon,
         visualTransformation = if (money) RupiahGrouping else VisualTransformation.None,
         isError = resolvedError != null,
         supportingText = resolvedError?.let { { Text(it) } },

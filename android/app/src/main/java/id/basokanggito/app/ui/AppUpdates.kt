@@ -34,7 +34,7 @@ internal fun openAppDownload(context: Context) {
 @Composable
 internal fun AppUpdateButton(policy: AppVersionPolicy, prominent: Boolean = false) {
     val updater: ApkUpdaterViewModel = viewModel()
-    if (prominent) Button(onClick = { updater.begin(policy) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.app_update_action)) }
+    if (prominent) Button(onClick = { updater.begin(policy) }, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.app_update_action)) }
     else TextButton(onClick = { updater.begin(policy) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.app_update_action)) }
 }
 
@@ -47,6 +47,7 @@ internal fun AppUpdateDownloadDialog() {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { updater.permissionReturned() }
     if (state.phase == ApkPhase.IDLE) return
     AlertDialog(onDismissRequest = updater::dismiss,
+        shape = MaterialTheme.shapes.large,
         title = { Text(stringResource(if (state.phase == ApkPhase.READY) R.string.apk_update_ready else R.string.app_update_action)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
             Text(stringResource(when (state.phase) {
@@ -71,12 +72,12 @@ internal fun AppUpdateDownloadDialog() {
         } },
         confirmButton = {
             when (state.phase) {
-                ApkPhase.READY -> Button(onClick = { updater.requestInstall { intent -> installer.launch(intent) } }, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.apk_update_install)) }
+                ApkPhase.READY -> Button(onClick = { updater.requestInstall { intent -> installer.launch(intent) } }, shape = MaterialTheme.shapes.medium, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.apk_update_install)) }
                 ApkPhase.PERMISSION -> Button(onClick = {
                     runCatching { updater.permissionIntent()?.let { permission.launch(it) } }.onFailure { updater.failInstaller() }
-                }, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.apk_update_settings)) }
+                }, shape = MaterialTheme.shapes.medium, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.apk_update_settings)) }
                 ApkPhase.ERROR, ApkPhase.CANCELLED -> if (updater.enabled && state.error != ApkError.METADATA) {
-                    Button(onClick = updater::retry, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.apk_update_retry)) }
+                    Button(onClick = updater::retry, shape = MaterialTheme.shapes.medium, modifier = Modifier.heightIn(min = 56.dp)) { Text(stringResource(R.string.apk_update_retry)) }
                 } else Unit
                 else -> Unit
             }
@@ -110,7 +111,7 @@ internal fun AppUpdateRequiredDialog(policy: AppVersionPolicy, checking: Boolean
                     Text(policy.message.ifBlank { stringResource(R.string.app_update_required_body) })
                     Text(stringResource(R.string.app_update_preserves_data))
                     AppUpdateButton(policy, prominent = true)
-                    OutlinedButton(onClick = onRetry, enabled = !checking, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.app_update_retry)) }
+                    OutlinedButton(onClick = onRetry, enabled = !checking, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.app_update_retry)) }
                     if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }

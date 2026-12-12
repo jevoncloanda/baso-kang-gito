@@ -35,7 +35,16 @@ import java.time.LocalDate
 
 @Composable
 internal fun CustomerSaleControl(draft: SaleDraft, onChange: (SaleDraft) -> Unit, onChoose: () -> Unit) {
-    OutlinedButton(onClick = onChoose, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
+    OutlinedButton(
+        onClick = onChoose,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+    ) {
         AppIcon(R.drawable.ic_customers)
         Spacer(Modifier.width(Space.small))
         Text(if (draft.customerId == null) stringResource(R.string.general_customer) else draft.customer, Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Start)
@@ -63,7 +72,7 @@ internal fun CustomersScreen(state: NotebookState, selectedId: String, picking: 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val split = maxWidth >= 840.dp && !picking
         val list: @Composable (Modifier) -> Unit = { modifier ->
-            LazyColumn(modifier.testTag("customer-list"), state = listState, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+            LazyColumn(modifier.testTag("customer-list"), state = listState, contentPadding = PaddingValues(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 item {
                 Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                 OutlinedTextField(search, { search = it }, singleLine = true,
@@ -173,7 +182,7 @@ private fun CustomerDetail(customer: Customer, state: NotebookState, error: Stri
                 TextButton(onClick = onReopen) { Text(stringResource(R.string.reopen_local)) }
             }
             if (error.isNotEmpty()) item { Text(error, color = MaterialTheme.colorScheme.error) }
-            item { OutlinedButton(onClick = onEdit, enabled = !failed, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.edit_customer)) } }
+            item { OutlinedButton(onClick = onEdit, enabled = !failed, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.edit_customer)) } }
             item { SectionTitle(stringResource(R.string.customer_history)) }
             if (history.isEmpty()) item { Text(stringResource(R.string.customer_no_history)) }
             items(history, key = { it.id }) { record ->
@@ -237,11 +246,17 @@ internal fun CustomerForm(draft: JSONObject, error: String, saving: Boolean, onC
                 EntryInput(stringResource(R.string.customer_address), draft.optString("address"), { change("address", it) })
                 EntryInput(stringResource(R.string.customer_notes), draft.optString("notes"), { change("notes", it) }, imeAction = ImeAction.Done)
                 if (draft.getInt("version") > 0) {
-                    FilterChip(selected = draft.optBoolean("archived"), onClick = { change("archived", !draft.optBoolean("archived")) }, label = { Text(stringResource(R.string.archive_customer)) }, modifier = Modifier.heightIn(min = 48.dp))
+                    FilterChip(
+                        selected = draft.optBoolean("archived"),
+                        onClick = { change("archived", !draft.optBoolean("archived")) },
+                        label = { Text(stringResource(R.string.archive_customer)) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
                     Text(stringResource(R.string.archive_customer_hint))
                     EntryInput(stringResource(R.string.correction_reason), draft.optString("reason"), { change("reason", it) })
                 }
-                TextButton(onClick = onDiscard, enabled = !saving) { Text(stringResource(R.string.discard_draft)) }
+                TextButton(onClick = onDiscard, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.discard_draft)) }
             }
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)

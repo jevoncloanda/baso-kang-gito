@@ -10,7 +10,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -129,12 +132,28 @@ private fun ShoppingPeriodSelector(month: YearMonth, onMonth: (YearMonth) -> Uni
     val months = Month.entries.map { it.getDisplayName(TextStyle.FULL_STANDALONE, locale) }
     val years = 2000..2099
     var picker by rememberSaveable { mutableStateOf("") }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-        OutlinedButton(onClick = { picker = "month" }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(months[month.monthValue - 1])
-        }
-        OutlinedButton(onClick = { picker = "year" }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(month.year.toString())
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.small), verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
+        listOf(
+            "month" to months[month.monthValue - 1],
+            "year" to month.year.toString(),
+        ).forEach { (kind, label) ->
+            Row(
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(role = Role.Button) { picker = kind }
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = Space.small),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.tiny),
+            ) {
+                Text(label, style = MaterialTheme.typography.titleLarge)
+                Icon(
+                    painter = painterResource(R.drawable.ic_next),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp).rotate(90f),
+                )
+            }
         }
     }
     if (picker.isNotEmpty()) {
@@ -145,6 +164,7 @@ private fun ShoppingPeriodSelector(month: YearMonth, onMonth: (YearMonth) -> Uni
         val title = if (pickingMonth) R.string.shopping_recap_choose_month else R.string.shopping_recap_choose_year
         AlertDialog(
             onDismissRequest = { picker = "" },
+            shape = MaterialTheme.shapes.large,
             title = { Text(stringResource(title)) },
             text = {
                 LazyColumn(

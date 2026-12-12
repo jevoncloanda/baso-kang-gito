@@ -6,16 +6,18 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.platform.LocalDensity
@@ -73,28 +75,30 @@ internal fun Journal(
 
 @Composable
 internal fun DateSelector(date: LocalDate, onDate: (LocalDate) -> Unit, onPick: (() -> Unit)? = null) {
-    LedgerSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = Space.tiny, vertical = Space.tiny), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onDate(date.minusDays(1)) }, modifier = Modifier.size(48.dp)) { AppIcon(R.drawable.ic_back, description = stringResource(R.string.previous_date)) }
-            Box(Modifier.weight(1f).padding(horizontal = Space.tiny), contentAlignment = Alignment.Center) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { onDate(date.minusDays(1)) }, modifier = Modifier.size(48.dp)) { AppIcon(R.drawable.ic_back, description = stringResource(R.string.previous_date)) }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Row(
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.small)
+                    .then(if (onPick != null) Modifier.clickable(role = Role.Button, onClickLabel = stringResource(R.string.choose_date), onClick = onPick) else Modifier)
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = Space.small),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.tiny),
+            ) {
+                Text(dateLabel(date), style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 if (onPick != null) {
-                    Surface(
-                        onClick = onPick,
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    ) {
-                        Box(Modifier.padding(horizontal = Space.medium, vertical = Space.small), contentAlignment = Alignment.Center) {
-                            Text(dateLabel(date), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                        }
-                    }
-                } else {
-                    Text(dateLabel(date), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = Space.small))
+                    Icon(
+                        painter = painterResource(R.drawable.ic_next),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp).rotate(90f),
+                    )
                 }
             }
-            IconButton(onClick = { onDate(date.plusDays(1)) }, modifier = Modifier.size(48.dp)) { AppIcon(R.drawable.ic_next, description = stringResource(R.string.next_date)) }
         }
+        IconButton(onClick = { onDate(date.plusDays(1)) }, modifier = Modifier.size(48.dp)) { AppIcon(R.drawable.ic_next, description = stringResource(R.string.next_date)) }
     }
 }
 
@@ -282,7 +286,7 @@ internal fun MonthlyRecap(entries: List<JournalEntry>, month: YearMonth, onMonth
         days.fold(java.math.BigInteger.ZERO) { sum, day -> sum + day.figures.received },
         days.fold(java.math.BigInteger.ZERO) { sum, day -> sum + day.figures.expenses })
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-    Column(Modifier.widthIn(max = 1200.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    Column(Modifier.widthIn(max = 1200.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.medium), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { onMonth(month.minusMonths(1)) }, modifier = Modifier.size(48.dp)) { AppIcon(R.drawable.ic_back, description = stringResource(R.string.previous_month)) }
             Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", LocalConfiguration.current.locales[0])), style = MaterialTheme.typography.titleLarge,

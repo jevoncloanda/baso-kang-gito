@@ -22,6 +22,7 @@ internal fun ToolsScreen(access: AccessState, onBack: () -> Unit, onBackup: () -
     val appearance = rememberAppAppearance()
     var showAppearance by remember { mutableStateOf(false) }
     if (showAppearance) AlertDialog(onDismissRequest = { showAppearance = false },
+        shape = MaterialTheme.shapes.large,
         title = { Text(stringResource(R.string.appearance)) },
         text = {
             Column {

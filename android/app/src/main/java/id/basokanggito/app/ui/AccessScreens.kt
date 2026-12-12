@@ -28,7 +28,7 @@ import org.json.JSONObject
 @Composable
 private fun AccessPage(title: Int, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     UtilityPage(title, onBack) {
-        Surface(shape = MaterialTheme.shapes.large) {
+        LedgerSurface(shape = MaterialTheme.shapes.large) {
             Column(Modifier.fillMaxWidth().padding(Space.large), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
                 content()
             }
@@ -95,7 +95,7 @@ fun AccessGate(model: AccessViewModel = viewModel(), content: @Composable () -> 
             Text(stringResource(if (state.storageFailure || recovery) R.string.access_recovery else R.string.access_introduction))
             Text(stringResource(R.string.access_restore_first))
             if (!state.enrolled && !state.storageFailure && !recovery && !state.pending) {
-                OutlinedButton(onClick = { restore = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.backup_restore)) }
+                OutlinedButton(onClick = { restore = true }, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.backup_restore)) }
             }
             if (!state.pending) OutlinedTextField(name, { name = it.take(80) }, label = { Text(stringResource(R.string.access_device_name)) }, shape = MaterialTheme.shapes.medium, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("device_name"))
             if (state.pending) {
@@ -105,22 +105,22 @@ fun AccessGate(model: AccessViewModel = viewModel(), content: @Composable () -> 
                 Text(state.installationId, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("installation_id"))
                 if (state.code.isNotEmpty()) Text(state.code, style = MaterialTheme.typography.displaySmall, modifier = Modifier.testTag("pairing_code"))
                 Text(stringResource(R.string.access_pairing_warning))
-                Button(onClick = { model.run { access.poll(); if (access.state.value.enrolled) recovery = false } }, enabled = !busy,
+                Button(onClick = { model.run { access.poll(); if (access.state.value.enrolled) recovery = false } }, enabled = !busy, shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("check_approval")) { Text(stringResource(R.string.access_check)) }
-                OutlinedButton(onClick = { model.run { access.restartEnrollment() } }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.access_new_request)) }
+                OutlinedButton(onClick = { model.run { access.restartEnrollment() } }, enabled = !busy, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.access_new_request)) }
             }
             OutlinedTextField(bootstrap, { bootstrap = it.trim() }, label = { Text(stringResource(R.string.access_bootstrap_token)) }, shape = MaterialTheme.shapes.medium, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth().testTag("bootstrap_token"))
             Button(onClick = {
                 val token = bootstrap; bootstrap = ""
                 model.run { access.begin(name, token, recovery || state.storageFailure); if (access.state.value.enrolled) recovery = false }
-            }, enabled = !busy && (state.pending || name.isNotBlank()), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("register_device")) { Text(stringResource(if (bootstrap.isNotEmpty()) R.string.access_bootstrap else R.string.access_register)) }
+            }, enabled = !busy && (state.pending || name.isNotBlank()), shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("register_device")) { Text(stringResource(if (bootstrap.isNotEmpty()) R.string.access_bootstrap else R.string.access_register)) }
             AccessFeedback(model)
         }
         !state.hasPin -> AccessPage(R.string.pin_setup) {
             Text(stringResource(R.string.access_approved))
             PinField(pin, { pin = it }, R.string.pin_new, "pin_new"); PinField(confirmation, { confirmation = it }, R.string.pin_confirm, "pin_confirm")
-            Button(onClick = { val value = pin; val repeat = confirmation; pin = ""; confirmation = ""; model.setup(value, repeat) }, enabled = !busy,
+            Button(onClick = { val value = pin; val repeat = confirmation; pin = ""; confirmation = ""; model.setup(value, repeat) }, enabled = !busy, shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("pin_save")) { Text(stringResource(R.string.pin_save)) }
             AccessFeedback(model)
         }
@@ -128,13 +128,13 @@ fun AccessGate(model: AccessViewModel = viewModel(), content: @Composable () -> 
             onRecovery = { recovery = true }, feedback = { AccessFeedback(model) })
         state.blocked -> AccessPage(R.string.access_revoked) {
             Text(stringResource(R.string.access_revoked_detail))
-            Button(onClick = { recovery = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.access_contact)) }
-            OutlinedButton(onClick = { restore = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.backup_title)) }
+            Button(onClick = { recovery = true }, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.access_contact)) }
+            OutlinedButton(onClick = { restore = true }, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.backup_title)) }
         }
         !state.ready -> AccessPage(R.string.access_ready_title) {
             Text(stringResource(R.string.access_restore_first))
-            OutlinedButton(onClick = { restore = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.backup_restore)) }
-            Button(onClick = { model.run { access.ready() } }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.access_open)) }
+            OutlinedButton(onClick = { restore = true }, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.backup_restore)) }
+            Button(onClick = { model.run { access.ready() } }, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.access_open)) }
         }
         else -> savedContent.SaveableStateProvider("notebook") { content() }
     }
@@ -154,7 +154,7 @@ fun ChangePinScreen(onBack: () -> Unit, model: AccessViewModel = viewModel()) {
         PinField(old, { old = it }, R.string.pin_current, "pin_current"); PinField(pin, { pin = it }, R.string.pin_new, "pin_new"); PinField(confirmation, { confirmation = it }, R.string.pin_confirm, "pin_confirm")
         Button(onClick = { val previous = old; val next = pin; val repeat = confirmation; old = ""; pin = ""; confirmation = ""; submitted = true; saved = false
             model.change(previous, next, repeat) { saved = true }
-        }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.pin_save)) }
+        }, enabled = !busy, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.pin_save)) }
         if (submitted && saved) Text(stringResource(R.string.pin_changed))
         AccessFeedback(model)
     }
@@ -176,14 +176,14 @@ fun DeviceManagementScreen(onBack: () -> Unit, model: AccessViewModel = viewMode
             Text(current.installationId, style = MaterialTheme.typography.bodyMedium)
         }
         Text(stringResource(R.string.access_admin_warning), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedButton(onClick = ::refresh, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.access_refresh)) }
+        OutlinedButton(onClick = ::refresh, enabled = !busy, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.access_refresh)) }
         listing?.let { data ->
             SectionTitle(stringResource(R.string.access_pending))
             val pending = data.getJSONArray("pending")
             if (pending.length() == 0) Text(stringResource(R.string.access_no_pending))
             for (index in 0 until pending.length()) {
                 val row = pending.getJSONObject(index); val id = row.getString("id")
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+                LedgerSurface(shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().padding(Space.large), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
                 Text(row.getString("name"), style = MaterialTheme.typography.titleLarge)
                 Text(stringResource(if (row.getString("purpose") == "pin_recovery") R.string.access_pin_recovery else R.string.access_new_device))
@@ -195,9 +195,9 @@ fun DeviceManagementScreen(onBack: () -> Unit, model: AccessViewModel = viewMode
                     shape = MaterialTheme.shapes.medium,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth().testTag("pairing-input-$id"))
                     Button(onClick = { model.run { model.access.client().post("/v1/access/enrollments/$id/decision", JSONObject().put("approve", true).put("code", codes[id].orEmpty())).accessBody(); listing = model.access.client().get("/v1/access/devices").accessBody() } },
-                        enabled = !busy && codes[id]?.length == 6, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("approve-$id")) { Text(stringResource(R.string.access_approve)) }
+                        enabled = !busy && codes[id]?.length == 6, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("approve-$id")) { Text(stringResource(R.string.access_approve)) }
                     OutlinedButton(onClick = { model.run { model.access.client().post("/v1/access/enrollments/$id/decision", JSONObject().put("approve", false)).accessBody(); listing = model.access.client().get("/v1/access/devices").accessBody() } },
-                        enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.access_reject)) }
+                        enabled = !busy, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.access_reject)) }
                 }
                 }
                 }
@@ -206,14 +206,14 @@ fun DeviceManagementScreen(onBack: () -> Unit, model: AccessViewModel = viewMode
             val devices = data.getJSONArray("devices")
             for (index in 0 until devices.length()) {
                 val row = devices.getJSONObject(index)
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+                LedgerSurface(shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().padding(Space.large), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
                 Text(row.getString("name"), style = MaterialTheme.typography.titleLarge)
                 if (row.getString("id") == current.installationId) Text(stringResource(R.string.tools_device), style = MaterialTheme.typography.labelLarge)
                 Text(stringResource(R.string.access_installation_id), style = MaterialTheme.typography.labelLarge)
                 Text(row.getString("id"), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(if (!row.isNull("revokedAt")) R.string.access_revoked else if (row.getString("role") == "admin") R.string.access_administrator else R.string.access_standard))
-                if (row.isNull("revokedAt")) OutlinedButton(onClick = { revoke = row }, enabled = !busy,
+                if (row.isNull("revokedAt")) OutlinedButton(onClick = { revoke = row }, enabled = !busy, shape = MaterialTheme.shapes.medium,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("revoke-${row.getString("id")}")) { Text(stringResource(R.string.access_revoke)) }
                 }
@@ -222,7 +222,7 @@ fun DeviceManagementScreen(onBack: () -> Unit, model: AccessViewModel = viewMode
         }
         AccessFeedback(model)
     }
-    revoke?.let { row -> AlertDialog(onDismissRequest = { revoke = null }, title = { Text(stringResource(R.string.access_revoke)) },
+    revoke?.let { row -> AlertDialog(onDismissRequest = { revoke = null }, shape = MaterialTheme.shapes.large, title = { Text(stringResource(R.string.access_revoke)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(Space.medium)) {
             Text(stringResource(R.string.access_revoke_confirm, row.getString("name")))
             Text(stringResource(R.string.access_installation_id), style = MaterialTheme.typography.labelLarge)

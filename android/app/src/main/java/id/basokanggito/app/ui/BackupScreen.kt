@@ -90,8 +90,8 @@ fun BackupScreen(model: NotebookViewModel, restoreOnly: Boolean = false, onBack:
                 Text(stringResource(if (stage.summary.hasDrafts) R.string.backup_drafts_yes else R.string.backup_drafts_no))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Text(stringResource(if (empty) R.string.backup_empty_ready else R.string.backup_not_empty), color = if (empty) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
-                Button(onClick = { confirmRestore = true }, enabled = !busy && empty, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("backup_confirm")) { Text(stringResource(R.string.backup_restore)) }
-                OutlinedButton(onClick = backup::cancel, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.backup_cancel)) }
+                Button(onClick = { confirmRestore = true }, enabled = !busy && empty, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("backup_confirm")) { Text(stringResource(R.string.backup_restore)) }
+                OutlinedButton(onClick = backup::cancel, enabled = !busy, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.backup_cancel)) }
                 }
             } ?: run {
                 if (selected == null && !restoreOnly) {
@@ -108,7 +108,7 @@ fun BackupScreen(model: NotebookViewModel, restoreOnly: Boolean = false, onBack:
                     OutlinedTextField(value = confirmation, onValueChange = { backup.confirmation.value = it }, label = { Text(stringResource(R.string.backup_confirm_password)) }, singleLine = true, enabled = !busy,
                         shape = MaterialTheme.shapes.medium,
                         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.fillMaxWidth().testTag("backup_password_confirmation"))
-                    Button(onClick = backup::create, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("backup_create")) { Text(stringResource(R.string.backup_create)) }
+                    Button(onClick = backup::create, enabled = !busy, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("backup_create")) { Text(stringResource(R.string.backup_create)) }
                     }
                 }
                 UtilitySection(R.string.backup_restore, R.drawable.ic_restore) {
@@ -118,10 +118,10 @@ fun BackupScreen(model: NotebookViewModel, restoreOnly: Boolean = false, onBack:
                         passwordInput()
                     }
                     if (selected != null) {
-                        Button(onClick = backup::inspect, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("backup_inspect")) { Text(stringResource(R.string.backup_inspect)) }
+                        Button(onClick = backup::inspect, enabled = !busy, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("backup_inspect")) { Text(stringResource(R.string.backup_inspect)) }
                         TextButton(onClick = backup::cancel, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.backup_cancel)) }
                     }
-                    OutlinedButton(onClick = { runCatching { open.launch(arrayOf("*/*")) }.onFailure { backup.message.value = "backup_io" } }, enabled = !busy, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("backup_select")) { Text(stringResource(R.string.backup_select)) }
+                    OutlinedButton(onClick = { runCatching { open.launch(arrayOf("*/*")) }.onFailure { backup.message.value = "backup_io" } }, enabled = !busy, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("backup_select")) { Text(stringResource(R.string.backup_select)) }
                 }
             }
             if (busy) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text(stringResource(R.string.backup_busy)) }
@@ -139,7 +139,7 @@ fun BackupScreen(model: NotebookViewModel, restoreOnly: Boolean = false, onBack:
             if (message == "backup_exported" && destinationName.isNotEmpty()) Text(stringResource(R.string.backup_exported_location, destinationName))
             if (cleanup) Text(stringResource(R.string.backup_cleanup), color = MaterialTheme.colorScheme.error)
     }
-    if (confirmRestore) AlertDialog(onDismissRequest = { confirmRestore = false }, title = { Text(stringResource(R.string.backup_restore)) }, text = { Text(stringResource(R.string.backup_restore_confirmation)) },
+    if (confirmRestore) AlertDialog(onDismissRequest = { confirmRestore = false }, shape = MaterialTheme.shapes.large, title = { Text(stringResource(R.string.backup_restore)) }, text = { Text(stringResource(R.string.backup_restore_confirmation)) },
         confirmButton = { TextButton(onClick = { confirmRestore = false; backup.restore() }) { Text(stringResource(R.string.backup_restore)) } },
         dismissButton = { TextButton(onClick = { confirmRestore = false }) { Text(stringResource(R.string.backup_cancel)) } })
 }

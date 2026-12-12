@@ -68,7 +68,7 @@ internal fun ShoppingCatalogPicker(
     }
     BackHandler(editingId != null && !saving) { closeEditor() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = PaddingValues(20.dp),
+        LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = PaddingValues(Space.medium),
             verticalArrangement = Arrangement.spacedBy(Space.small)) {
             item {
                 SectionTitle(stringResource(if (editingId == null) R.string.catalog_choose else if (editingId!!.isEmpty()) R.string.catalog_add else R.string.catalog_edit))
@@ -85,8 +85,14 @@ internal fun ShoppingCatalogPicker(
                 item { Text(stringResource(R.string.catalog_unit_hint), style = MaterialTheme.typography.bodyMedium) }
                 if (editingId!!.isNotEmpty()) {
                     item {
-                        FilterChip(selected = archived, onClick = { archived = !archived }, enabled = !saving,
-                            label = { Text(stringResource(R.string.catalog_archive)) }, modifier = Modifier.heightIn(min = 48.dp))
+                        FilterChip(
+                            selected = archived,
+                            onClick = { archived = !archived },
+                            enabled = !saving,
+                            label = { Text(stringResource(R.string.catalog_archive)) },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer),
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        )
                         Text(stringResource(R.string.catalog_history_hint), style = MaterialTheme.typography.bodyMedium)
                     }
                     item { EntryInput(stringResource(R.string.correction_reason), reason, { reason = it }, imeAction = ImeAction.Done,
@@ -101,25 +107,26 @@ internal fun ShoppingCatalogPicker(
                                 onManage(it.copy(version = editingVersion), name.trim(), unit.trim(), archived, reason.trim())
                             }
                         }
-                    }, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    }, enabled = !saving, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                         Text(stringResource(if (editingId!!.isEmpty()) R.string.catalog_create_choose else R.string.save_record))
                     }
                 }
                 item { TextButton(onClick = { closeEditor() }, enabled = !saving, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel)) } }
             } else {
-                item { EntryInput(stringResource(R.string.catalog_search), search, { search = it }, imeAction = ImeAction.Done) }
+                item { EntryInput(stringResource(R.string.catalog_search), search, { search = it }, imeAction = ImeAction.Done, leadingIcon = { AppIcon(R.drawable.ic_search) }) }
                 item {
+                    val chipColors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer)
                     Column(verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
-                            FilterChip(selected = !frequent, onClick = { frequent = false }, label = { Text(stringResource(R.string.catalog_recent)) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
-                            FilterChip(selected = frequent, onClick = { frequent = true }, label = { Text(stringResource(R.string.catalog_frequent)) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+                            FilterChip(selected = !frequent, onClick = { frequent = false }, label = { Text(stringResource(R.string.catalog_recent)) }, colors = chipColors, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+                            FilterChip(selected = frequent, onClick = { frequent = true }, label = { Text(stringResource(R.string.catalog_frequent)) }, colors = chipColors, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
                         }
                         FilterChip(selected = includeArchived, onClick = { includeArchived = !includeArchived },
-                            label = { Text(stringResource(R.string.catalog_include_archived)) }, modifier = Modifier.heightIn(min = 48.dp))
+                            label = { Text(stringResource(R.string.catalog_include_archived)) }, colors = chipColors, modifier = Modifier.heightIn(min = 48.dp))
                     }
                 }
                 item {
-                    OutlinedButton(onClick = { edit(null) }, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    OutlinedButton(onClick = { edit(null) }, enabled = !saving, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                         AppIcon(R.drawable.ic_add); Spacer(Modifier.width(Space.small)); Text(stringResource(R.string.catalog_add))
                     }
                 }

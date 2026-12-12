@@ -449,6 +449,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                                 if (aggregate != null) {
                                     AlertDialog(
                                         onDismissRequest = { pendingAggregateId = "" },
+                                        shape = MaterialTheme.shapes.large,
                                         title = { Text(stringResource(R.string.platform_aggregate_title)) },
                                         text = {
                                             Text(stringResource(
@@ -459,7 +460,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                                             ))
                                         },
                                         confirmButton = {
-                                            Button(onClick = { pendingAggregateId = ""; begin("sale", aggregate) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                                            Button(onClick = { pendingAggregateId = ""; begin("sale", aggregate) }, shape = MaterialTheme.shapes.medium, modifier = Modifier.heightIn(min = 48.dp)) {
                                                 Text(stringResource(R.string.open_for_correction))
                                             }
                                         },
@@ -553,7 +554,22 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                         )
                         else -> Column(Modifier.fillMaxSize()) {
                             if (draftKind.isNotEmpty() || createSale.isNotEmpty() || createExpense.isNotEmpty() || customerDraft.isNotEmpty()) {
-                                TextButton(onClick = ::resumeDraft, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.resume_notebook_draft)) }
+                                Surface(
+                                    onClick = ::resumeDraft,
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Space.small),
+                                    ) {
+                                        Text(stringResource(R.string.resume_notebook_draft), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                                        AppIcon(R.drawable.ic_next)
+                                    }
+                                }
+                                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
                             }
                             if (formError.isNotEmpty()) Text(formError, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp))
                             Box(Modifier.weight(1f)) {
@@ -658,7 +674,7 @@ private fun ReceiptForm(date: LocalDate, amount: String, method: String, error: 
         attempted = true
         if (entered != null && (remaining == null || entered <= remaining)) onSave()
     }) {
-        if (record != null) Surface(shape = MaterialTheme.shapes.large) {
+        if (record != null) LedgerSurface(shape = MaterialTheme.shapes.large) {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
                     CustomerAvatar(record.customer.ifEmpty { channelLabel(displayChannel(record.channel)) })
@@ -683,7 +699,7 @@ private fun ReceiptForm(date: LocalDate, amount: String, method: String, error: 
             MoneyRow(stringResource(R.string.bon_before_payment), remaining)
             entered?.takeIf { it <= remaining }?.let { MoneyRow(stringResource(R.string.balance_after_payment), remaining - it) }
         }
-        TextButton(onClick = onDiscard, enabled = !saving) { Text(stringResource(if (recoveryCount > 1) R.string.discard_payment_drafts else R.string.discard_draft)) }
+        TextButton(onClick = onDiscard, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(if (recoveryCount > 1) R.string.discard_payment_drafts else R.string.discard_draft)) }
     }
 }
 
@@ -715,13 +731,13 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (notice) Text(stringResource(R.string.saved_local), color = MaterialTheme.colorScheme.primary)
-            Surface(shape = MaterialTheme.shapes.large) {
+            LedgerSurface(shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().padding(Space.large), verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                    IconBadge(if (record.kind == "expense") R.drawable.ic_shopping else channelIcon(displayChannel(record.channel)))
+                    IconBadge(if (record.kind == "expense") R.drawable.ic_shopping else channelIcon(displayChannel(record.channel)), accent = record.kind == "expense")
                     SectionTitle(if (record.kind == "expense") stringResource(R.string.shopping) else stringResource(R.string.sale_title, channelLabel(displayChannel(record.channel))))
                     Text(dateLabel(LocalDate.parse(record.date)), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     AmountText(record.amount, style = MaterialTheme.typography.headlineLarge)
-                    if (record.voided) Text(stringResource(R.string.voided))
+                    if (record.voided) StatusBadge(stringResource(R.string.voided), StatusTone.Voided)
                 }
             }
             if (failed != null) {
@@ -745,24 +761,51 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
                 }
             }
             if (error.isNotEmpty() && dateTarget == null && voidTarget == null) Text(error, color = MaterialTheme.colorScheme.error)
-            if (record.customer.isNotBlank()) Text(stringResource(R.string.customer_value, record.customer))
-            if (record.note.isNotBlank()) Text(record.note)
-            if (record.kind == "expense") record.items.forEach { MoneyRow(it.name, it.amount) }
-            else {
-                MoneyRow(stringResource(R.string.received), record.received)
-                MoneyRow(stringResource(R.string.unpaid), record.amount - record.received)
-                record.receipts.sortedWith(compareByDescending<Payment> { it.date }.thenByDescending { Instant.parse(it.createdAt) }.thenBy { it.id }).forEach { payment ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        MoneyRow(dateLabel(LocalDate.parse(payment.date)), payment.amount)
-                        Text(stringResource(if (payment.method == "cash") R.string.cash else R.string.transfer))
-                        if (payment.voided) Text(stringResource(R.string.voided))
-                        else if (!record.voided) {
-                            TextButton(onClick = { correctDate(payment.id, payment.date) }, enabled = failed == null && !saving, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.correct_payment_date)) }
-                            TextButton(onClick = { startVoid(payment.id) }, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.void_payment)) }
+            if (record.customer.isNotBlank() || record.note.isNotBlank() || record.kind == "expense" || record.kind == "sale") {
+                LedgerSurface(shape = MaterialTheme.shapes.large) {
+                    Column(Modifier.fillMaxWidth().padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                        if (record.customer.isNotBlank()) Text(stringResource(R.string.customer_value, record.customer))
+                        if (record.note.isNotBlank()) Text(record.note, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (record.kind == "expense") {
+                            record.items.forEachIndexed { idx, item ->
+                                MoneyRow(item.name, item.amount)
+                                if (idx != record.items.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                        } else {
+                            MoneyRow(stringResource(R.string.received), record.received)
+                            MoneyRow(stringResource(R.string.unpaid), record.amount - record.received)
+                            if (record.receipts.isNotEmpty()) {
+                                val sortedReceipts = record.receipts.sortedWith(compareByDescending<Payment> { it.date }.thenByDescending { Instant.parse(it.createdAt) }.thenBy { it.id })
+                                Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                        sortedReceipts.forEachIndexed { paymentIdx, payment ->
+                                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                MoneyRow(dateLabel(LocalDate.parse(payment.date)), payment.amount)
+                                                Row(horizontalArrangement = Arrangement.spacedBy(Space.tiny), verticalAlignment = Alignment.CenterVertically) {
+                                                    StatusBadge(
+                                                        text = stringResource(if (payment.method == "cash") R.string.cash else R.string.transfer),
+                                                        tone = if (payment.voided) StatusTone.Voided else StatusTone.Paid,
+                                                    )
+                                                    if (payment.voided) StatusBadge(stringResource(R.string.voided), StatusTone.Voided)
+                                                }
+                                                if (!payment.voided && !record.voided) {
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
+                                                        TextButton(onClick = { correctDate(payment.id, payment.date) }, enabled = failed == null && !saving, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.correct_payment_date)) }
+                                                        TextButton(onClick = { startVoid(payment.id) }, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.void_payment)) }
+                                                    }
+                                                }
+                                            }
+                                            if (paymentIdx != sortedReceipts.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                if (!record.voided && record.received < record.amount) Button(onClick = onReceipt, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.add_receipt)) }
+            }
+            if (record.kind != "expense" && !record.voided && record.received < record.amount) {
+                Button(onClick = onReceipt, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.add_receipt)) }
             }
             if (!record.voided) {
                 Button(onClick = onEdit, enabled = !saving, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.edit_record)) }
@@ -783,6 +826,7 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
             }
             AlertDialog(
                 onDismissRequest = { if (!saving) { dateTarget = null; onClearError() } },
+                shape = MaterialTheme.shapes.large,
                 title = { Text(stringResource(if (target.isEmpty()) R.string.correct_business_date else R.string.correct_payment_date)) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -797,6 +841,7 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
                     Button(
                         onClick = { onCorrectDate(target, correctedDate, dateReason, dateVersion) },
                         enabled = dateReason.isNotBlank() && !saving,
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text(stringResource(R.string.save_date_correction)) }
                 },
@@ -817,6 +862,7 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
             }
             AlertDialog(
                 onDismissRequest = { if (!saving) { voidTarget = null; onClearError() } },
+                shape = MaterialTheme.shapes.large,
                 title = { Text(stringResource(if (target.isEmpty()) R.string.void_record else R.string.void_payment)) },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -830,6 +876,7 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
                     Button(
                         onClick = { onVoid(target, reason, voidVersion) },
                         enabled = reason.isNotBlank() && !saving,
+                        shape = MaterialTheme.shapes.medium,
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
                         modifier = Modifier.heightIn(min = 48.dp),
                     ) { Text(stringResource(R.string.confirm_void)) }
