@@ -360,4 +360,5 @@
     <string name="open_for_correction">Open for correction</string>
     <string name="keep_current_entry">Keep current entry</string>
     <string name="rupiah_format_error">Use whole rupiah digits only (for example, 25000 or Rp 25.000). Decimal or ambiguous formats are not accepted.</string>
+    <string name="edit_short">Edit</string>
 </resources>

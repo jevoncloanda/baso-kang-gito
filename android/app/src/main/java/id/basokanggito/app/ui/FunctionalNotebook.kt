@@ -381,23 +381,27 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                     }
                     val syncStatus = notebookSyncStatus(state.pending.any { it.state == "failed" }, state.meta["syncError"].orEmpty().isNotEmpty(),
                         syncConfigured(), state.pending.isNotEmpty(), state.meta["lastSync"].orEmpty().isNotEmpty(), syncing)
-                    Surface(color = MaterialTheme.colorScheme.surface,
-                        contentColor = when (syncStatus) {
-                            R.string.sync_complete -> LocalSyncSuccess.current
-                            R.string.sync_syncing, R.string.sync_pending -> MaterialTheme.colorScheme.secondary
-                            R.string.sync_review -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }) {
-                        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f).padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-                                Text(stringResource(syncStatus), style = MaterialTheme.typography.labelLarge)
-                                state.meta["lastSync"]?.takeIf { it.isNotBlank() }?.let {
-                                    val time = Instant.parse(it).atZone(ZoneId.of("Asia/Jakarta"))
-                                        .format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm", java.util.Locale.getDefault()))
-                                    Text(stringResource(R.string.sync_last_success, time), style = MaterialTheme.typography.bodySmall)
+                    val isEntryForm = route in setOf("sale", "expense", "receipt", "customer_form")
+                    val showSyncStrip = !isEntryForm || syncStatus == R.string.sync_review
+                    if (showSyncStrip) {
+                        Surface(color = MaterialTheme.colorScheme.surface,
+                            contentColor = when (syncStatus) {
+                                R.string.sync_complete -> LocalSyncSuccess.current
+                                R.string.sync_syncing, R.string.sync_pending -> MaterialTheme.colorScheme.secondary
+                                R.string.sync_review -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }) {
+                            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f).padding(vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+                                    Text(stringResource(syncStatus), style = MaterialTheme.typography.labelLarge)
+                                    state.meta["lastSync"]?.takeIf { it.isNotBlank() }?.let {
+                                        val time = Instant.parse(it).atZone(ZoneId.of("Asia/Jakarta"))
+                                            .format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy HH:mm", java.util.Locale.getDefault()))
+                                        Text(stringResource(R.string.sync_last_success, time), style = MaterialTheme.typography.bodySmall)
+                                    }
                                 }
+                                if (syncConfigured()) TextButton(onClick = { model.retry(); scheduleSync(context, forceCompatibility = true) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.sync_now)) }
                             }
-                            if (syncConfigured()) TextButton(onClick = { model.retry(); scheduleSync(context, forceCompatibility = true) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.sync_now)) }
                         }
                     }
                     AppVersionPolicy.cached(state.meta)?.takeIf { it.updateAvailable() && !it.required() }?.let { policy ->
@@ -407,6 +411,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                         }
                     }
                     if (state.meta["compatibilityError"] == "unknown") Text(stringResource(R.string.app_compatibility_unknown), modifier = Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }, bottomBar = {
                 if (!rail && !nested) NavigationBar(Modifier.testTag("navigation-bottom"), containerColor = MaterialTheme.colorScheme.surface) {
@@ -432,7 +437,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                                 CustomerSaleControl(sale, { sale = it; persist() }, { route = "customer_picker"; persist() })
                             }, extra = {
                                 if (baseVersion > 0) EntryInput(stringResource(R.string.correction_reason), reason, { reason = it; persist() })
-                                TextButton(onClick = ::discardForm, enabled = !saving) { Text(stringResource(R.string.discard_draft)) }
+                                TextButton(onClick = ::discardForm, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.discard_draft)) }
                             }) {
                                 val data = JSONObject().put("date", dateText).put("amount", sale.amount).put("channel", channelCode(sale.channel)).put("customer", sale.customer).put("customerId", sale.customerId ?: JSONObject.NULL).put("note", sale.note)
                                 if (baseVersion == 0) data.put("paid", sale.paid).apply { if (sale.paid) { put("receiptId", newId()).put("method", sale.method); if (sale.paymentAmount.isNotEmpty()) put("paymentAmount", sale.paymentAmount) } }
@@ -478,7 +483,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                             amountFocusLineId = catalogAmountFocusId,
                             onAmountFocusHandled = { if (catalogAmountFocusId == it) catalogAmountFocusId = "" }, extra = {
                             if (baseVersion > 0) EntryInput(stringResource(R.string.correction_reason), reason, { reason = it; persist() })
-                            TextButton(onClick = ::discardForm, enabled = !saving) { Text(stringResource(R.string.discard_draft)) }
+                            TextButton(onClick = ::discardForm, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.discard_draft)) }
                         }) {
                             val data = JSONObject().put("date", dateText).put("reason", reason).put("catalogVersion", 1).put("items", JSONArray(expense.filter { it.name.isNotBlank() || it.amount.isNotBlank() }.map {
                                 val masterId = it.masterId ?: state.catalog.find { master -> it.name.trim() in master.aliases }?.id
@@ -613,11 +618,28 @@ internal fun BusinessDateControl(date: LocalDate, onDate: (LocalDate) -> Unit) {
 
 @Composable
 internal fun PaymentMethod(method: String, onMethod: (String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.small)) {
         listOf("cash" to R.string.cash, "transfer" to R.string.transfer).forEach { (id, label) ->
-            FilterChip(selected = method == id, onClick = { onMethod(id) }, label = { Text(stringResource(label)) },
-                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primaryContainer, selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer),
-                modifier = Modifier.heightIn(min = 48.dp))
+            val selected = method == id
+            FilterChip(
+                selected = selected,
+                onClick = { onMethod(id) },
+                label = { Text(stringResource(label), style = MaterialTheme.typography.labelLarge) },
+                shape = MaterialTheme.shapes.medium,
+                colors = FilterChipDefaults.filterChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected,
+                    borderColor = MaterialTheme.colorScheme.outline,
+                    selectedBorderColor = MaterialTheme.colorScheme.primary,
+                    selectedBorderWidth = 1.5.dp,
+                ),
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            )
         }
     }
 }
@@ -743,9 +765,12 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
                 if (!record.voided && record.received < record.amount) Button(onClick = onReceipt, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.add_receipt)) }
             }
             if (!record.voided) {
-                TextButton(onClick = { correctDate("", record.date) }, enabled = failed == null && !saving, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.correct_business_date)) }
-                Button(onClick = onEdit, enabled = !saving, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.edit_record)) }
-                TextButton(onClick = { startVoid("") }, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.void_record)) }
+                Button(onClick = onEdit, enabled = !saving, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.edit_record)) }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
+                    TextButton(onClick = { correctDate("", record.date) }, enabled = failed == null && !saving, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.correct_business_date)) }
+                    TextButton(onClick = { startVoid("") }, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.void_record)) }
+                }
             }
         }
         dateTarget?.let { target ->

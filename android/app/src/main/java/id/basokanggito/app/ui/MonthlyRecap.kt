@@ -6,6 +6,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
@@ -40,7 +41,7 @@ internal fun recapDays(entries: List<JournalEntry>, month: YearMonth, records: L
 
 @Composable
 internal fun MonthlySummary(figures: BookTotals) {
-    Surface(shape = MaterialTheme.shapes.large) {
+    LedgerSurface(shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                 Text(stringResource(R.string.sales_shopping_difference), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
@@ -63,11 +64,12 @@ internal fun MonthlyChart(days: List<RecapDay>, month: YearMonth, modifier: Modi
     val salesColor = MaterialTheme.colorScheme.primary
     val shoppingColor = MaterialTheme.colorScheme.secondary
     val grid = MaterialTheme.colorScheme.outlineVariant
+    val baseline = MaterialTheme.colorScheme.outline
     val monthLabel = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", LocalConfiguration.current.locales[0]))
     val description = stringResource(R.string.chart_accessibility, monthLabel,
         rupiah(days.fold(BigInteger.ZERO) { sum, day -> sum + day.figures.sales }),
         rupiah(days.fold(BigInteger.ZERO) { sum, day -> sum + day.figures.expenses }))
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+    LedgerSurface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
         Column(Modifier.padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SectionTitle(stringResource(R.string.monthly_chart_title))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
@@ -84,18 +86,22 @@ internal fun MonthlyChart(days: List<RecapDay>, month: YearMonth, modifier: Modi
             else {
                 Text(stringResource(R.string.chart_scale, rupiah(peak)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Canvas(Modifier.fillMaxWidth().height(156.dp).testTag("monthly-chart").clearAndSetSemantics { contentDescription = description }) {
-                    listOf(0f, 0.5f, 1f).forEach { fraction ->
+                    listOf(0f, 0.5f).forEach { fraction ->
                         drawLine(grid, Offset(0f, size.height * fraction), Offset(size.width, size.height * fraction), strokeWidth = 1.dp.toPx())
                     }
                     val group = size.width / days.size
+                    val radius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
                     days.forEachIndexed { index, day ->
                         listOf(day.figures.sales to salesColor, day.figures.expenses to shoppingColor).forEachIndexed { series, (value, color) ->
                             // Only drawing uses a rounded ratio; displayed and stored rupiah stay exact.
                             val ratio = value.toBigDecimal().divide(peak.toBigDecimal(), 8, RoundingMode.HALF_UP).toFloat()
                             val height = size.height * ratio
-                            drawRect(color, Offset(group * (index + 0.1f + series * 0.4f), size.height - height), Size(group * 0.32f, height))
+                            if (height > 0f) {
+                                drawRoundRect(color, Offset(group * (index + 0.1f + series * 0.4f), size.height - height), Size(group * 0.32f, height), radius)
+                            }
                         }
                     }
+                    drawLine(baseline, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 1.5.dp.toPx())
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     listOf(1, (month.lengthOfMonth() + 1) / 2, month.lengthOfMonth()).forEach { day ->

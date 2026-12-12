@@ -56,10 +56,7 @@ internal fun ToolsScreen(access: AccessState, onBack: () -> Unit, onBackup: () -
                 LanguageMenu()
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            TextButton(onClick = { showAppearance = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.appearance), Modifier.weight(1f))
-                Text(stringResource(appearance.label))
-            }
+            UtilityAction(R.string.appearance, appearance.label) { showAppearance = true }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             UtilityAction(R.string.pin_change, R.string.tools_pin_description, onPin)
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

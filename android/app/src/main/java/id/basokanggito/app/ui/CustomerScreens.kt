@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -92,28 +93,31 @@ internal fun CustomersScreen(state: NotebookState, selectedId: String, picking: 
                 }
                     items(customers, key = { it.id }) { customer ->
                         val outstanding = customerOutstanding(customer.id, state.records)
+                        val hasBon = outstanding.signum() > 0
                         val large = LocalDensity.current.fontScale > 1.3f
                         val active = selectedId == customer.id
                         Surface(onClick = { onSelect(customer) }, shape = MaterialTheme.shapes.large,
                             color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                            border = if (active) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                            border = if (active) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth().semantics { selected = active }) {
                             Row(Modifier.padding(Space.medium), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                                 CustomerAvatar(customer.name)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
                                     Text(customer.name, style = MaterialTheme.typography.titleMedium)
                                     if (customer.phone.isNotEmpty()) Text(customer.phone, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    if (customer.archived) Text(stringResource(R.string.customer_archived), style = MaterialTheme.typography.labelLarge)
+                                    if (customer.archived) StatusBadge(stringResource(R.string.customer_archived), StatusTone.Voided)
                                     if (large) {
-                                        AmountText(outstanding, style = MaterialTheme.typography.titleMedium)
-                                        Text(stringResource(if (outstanding.signum() > 0) R.string.bon_outstanding else R.string.bon_clear), style = MaterialTheme.typography.bodyMedium)
+                                        AmountText(outstanding, style = MaterialTheme.typography.titleMedium, color = if (hasBon) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (hasBon) StatusBadge(stringResource(R.string.bon_outstanding), StatusTone.Unpaid)
+                                        else Text(stringResource(R.string.bon_clear), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    if (state.pending.any { it.recordId == customer.id && it.state == "failed" }) Text(stringResource(R.string.sync_review), color = MaterialTheme.colorScheme.error)
+                                    if (state.pending.any { it.recordId == customer.id && it.state == "failed" }) StatusBadge(stringResource(R.string.sync_review), StatusTone.Review)
                                 }
                                 if (!large) {
-                                    Column(Modifier.widthIn(max = 140.dp), horizontalAlignment = Alignment.End) {
-                                        AmountText(outstanding, style = MaterialTheme.typography.titleMedium)
-                                        Text(stringResource(if (outstanding.signum() > 0) R.string.bon_outstanding else R.string.bon_clear), style = MaterialTheme.typography.labelMedium)
+                                    Column(Modifier.widthIn(max = 152.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
+                                        AmountText(outstanding, style = MaterialTheme.typography.titleMedium, color = if (hasBon) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (hasBon) StatusBadge(stringResource(R.string.bon_outstanding), StatusTone.Unpaid)
+                                        else Text(stringResource(R.string.bon_clear), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     AppIcon(R.drawable.ic_next)
                                 }
@@ -140,7 +144,7 @@ private fun CustomerDetail(customer: Customer, state: NotebookState, error: Stri
     Box(modifier, contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(horizontal = 20.dp).testTag("customer-detail"), contentPadding = PaddingValues(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
             item {
-                Surface(shape = MaterialTheme.shapes.large) {
+                LedgerSurface(shape = MaterialTheme.shapes.large) {
                     Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(Space.medium), verticalAlignment = Alignment.CenterVertically) {
                             CustomerAvatar(customer.name)
@@ -174,7 +178,7 @@ private fun CustomerDetail(customer: Customer, state: NotebookState, error: Stri
             if (history.isEmpty()) item { Text(stringResource(R.string.customer_no_history)) }
             items(history, key = { it.id }) { record ->
                 val needsReview = state.pending.any { it.recordId == record.id && it.state == "failed" }
-                Surface(shape = MaterialTheme.shapes.large) {
+                LedgerSurface(shape = MaterialTheme.shapes.large) {
                 Column(Modifier.fillMaxWidth().padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onRecord(record) }.heightIn(min = 48.dp),
                         horizontalArrangement = Arrangement.spacedBy(Space.small), verticalAlignment = Alignment.CenterVertically) {
@@ -184,15 +188,35 @@ private fun CustomerDetail(customer: Customer, state: NotebookState, error: Stri
                     MoneyRow(stringResource(R.string.sale_total), record.amount)
                     MoneyRow(stringResource(R.string.received), record.received)
                     MoneyRow(stringResource(R.string.unpaid), if (record.voided) 0L else record.amount - record.received)
-                    Text(stringResource(when { record.voided -> R.string.voided; record.received == record.amount -> R.string.bon_paid; record.received > 0 -> R.string.bon_partial; else -> R.string.bon_unpaid }), style = MaterialTheme.typography.labelLarge)
-                    if (needsReview) Text(stringResource(R.string.sync_review), color = MaterialTheme.colorScheme.error)
-                    if (record.customer != customer.name) Text(stringResource(R.string.customer_snapshot, record.customer))
-                    if (record.receipts.isNotEmpty()) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    record.receipts.sortedByDescending { it.date }.forEach { receipt ->
-                        MoneyRow(stringResource(if (receipt.voided) R.string.customer_void_payment else R.string.customer_payment_date, dateLabel(LocalDate.parse(receipt.date))), receipt.amount)
-                        Text(stringResource(if (receipt.method == "cash") R.string.cash else R.string.transfer))
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.tiny), verticalAlignment = Alignment.CenterVertically) {
+                        val (statusLabel, statusTone) = when {
+                            record.voided -> R.string.voided to StatusTone.Voided
+                            record.received == record.amount -> R.string.bon_paid to StatusTone.Paid
+                            record.received > 0 -> R.string.bon_partial to StatusTone.Unpaid
+                            else -> R.string.bon_unpaid to StatusTone.Unpaid
+                        }
+                        StatusBadge(stringResource(statusLabel), statusTone)
+                        if (needsReview) StatusBadge(stringResource(R.string.sync_review), StatusTone.Review)
                     }
-                    if (!record.voided && record.received < record.amount && !needsReview) Button(onClick = { onPayment(record) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.add_receipt)) }
+                    if (record.customer != customer.name) Text(stringResource(R.string.customer_snapshot, record.customer), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (record.receipts.isNotEmpty()) {
+                        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                                val sortedReceipts = record.receipts.sortedByDescending { it.date }
+                                sortedReceipts.forEachIndexed { receiptIndex, receipt ->
+                                    Column(verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
+                                        MoneyRow(stringResource(if (receipt.voided) R.string.customer_void_payment else R.string.customer_payment_date, dateLabel(LocalDate.parse(receipt.date))), receipt.amount)
+                                        StatusBadge(
+                                            text = stringResource(if (receipt.method == "cash") R.string.cash else R.string.transfer),
+                                            tone = if (receipt.voided) StatusTone.Voided else StatusTone.Paid,
+                                        )
+                                    }
+                                    if (receiptIndex != sortedReceipts.lastIndex) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                }
+                            }
+                        }
+                    }
+                    if (!record.voided && record.received < record.amount && !needsReview) Button(onClick = { onPayment(record) }, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.add_receipt)) }
                 }
                 }
             }

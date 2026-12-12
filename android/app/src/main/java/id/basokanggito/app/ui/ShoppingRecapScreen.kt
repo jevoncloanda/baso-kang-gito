@@ -40,60 +40,82 @@ internal fun ShoppingRecapScreen(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         val content = Modifier.widthIn(max = 640.dp).fillMaxSize()
         if (selectedKey.isNotEmpty()) {
-            LazyColumn(content, contentPadding = PaddingValues(Space.medium)) {
+            LazyColumn(content, contentPadding = PaddingValues(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
                 item {
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
-                        Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)))
-                        if (selected != null) {
-                            SectionTitle(selected.name ?: stringResource(R.string.shopping_recap_unattributed))
-                            AmountText(selected.total, style = MaterialTheme.typography.headlineMedium)
+                    LedgerSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+                        Column(Modifier.fillMaxWidth().padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
+                            Text(month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (selected != null) {
+                                SectionTitle(selected.name ?: stringResource(R.string.shopping_recap_unattributed))
+                                AmountText(selected.total, style = MaterialTheme.typography.headlineMedium)
+                            }
                         }
-                        SectionTitle(stringResource(R.string.shopping_recap_purchases))
                     }
                 }
+                item { SectionTitle(stringResource(R.string.shopping_recap_purchases)) }
                 if (selected == null) {
                     item { Text(stringResource(R.string.shopping_recap_no_purchases)) }
                 } else {
-                    items(selected.purchases) { purchase ->
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Box(Modifier.fillMaxWidth().padding(vertical = Space.small)) {
-                            MoneyRow(dateLabel(LocalDate.parse(purchase.date)), purchase.amount)
+                    item {
+                        LedgerSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+                            Column(Modifier.fillMaxWidth()) {
+                                selected.purchases.forEachIndexed { index, purchase ->
+                                    Box(Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = 12.dp)) {
+                                        MoneyRow(dateLabel(LocalDate.parse(purchase.date)), purchase.amount)
+                                    }
+                                    if (index != selected.purchases.lastIndex) HorizontalDivider(Modifier.padding(horizontal = Space.medium), color = MaterialTheme.colorScheme.outlineVariant)
+                                }
+                            }
                         }
                     }
                 }
             }
         } else {
-            LazyColumn(content, state = listState, contentPadding = PaddingValues(Space.medium)) {
+            LazyColumn(content, state = listState, contentPadding = PaddingValues(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
                         ShoppingPeriodSelector(month, onMonth)
-                        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-                            Column(Modifier.padding(Space.medium)) {
+                        LedgerSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+                            Column(Modifier.padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
                                 Text(
                                     stringResource(R.string.shopping_total),
                                     style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 AmountText(recap.total, style = MaterialTheme.typography.headlineLarge)
                             }
                         }
                         if (recap.items.isEmpty()) {
-                            Text(stringResource(R.string.shopping_recap_empty))
+                            Text(stringResource(R.string.shopping_recap_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
-                items(recap.items, key = { it.key }) { spend ->
-                    ListItem(
-                        headlineContent = {
-                            Text(spend.name ?: stringResource(R.string.shopping_recap_unattributed))
-                        },
-                        supportingContent = {
-                            AmountText(spend.total, style = MaterialTheme.typography.titleMedium)
-                        },
-                        trailingContent = { AppIcon(R.drawable.ic_next) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                            .clickable(role = Role.Button) { onSelectItem(spend.key) },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (recap.items.isNotEmpty()) {
+                    item {
+                        LedgerSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+                            Column(Modifier.fillMaxWidth()) {
+                                recap.items.forEachIndexed { index, spend ->
+                                    Row(
+                                        Modifier.fillMaxWidth()
+                                            .clickable(role = Role.Button) { onSelectItem(spend.key) }
+                                            .heightIn(min = 56.dp)
+                                            .padding(horizontal = Space.medium, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(Space.small),
+                                    ) {
+                                        Text(
+                                            text = spend.name ?: stringResource(R.string.shopping_recap_unattributed),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        AmountText(spend.total, style = MaterialTheme.typography.titleMedium)
+                                        AppIcon(R.drawable.ic_next)
+                                    }
+                                    if (index != recap.items.lastIndex) HorizontalDivider(Modifier.padding(horizontal = Space.medium), color = MaterialTheme.colorScheme.outlineVariant)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -130,16 +152,30 @@ private fun ShoppingPeriodSelector(month: YearMonth, onMonth: (YearMonth) -> Uni
                     state = rememberLazyListState(initialFirstVisibleItemIndex = firstVisibleIndex),
                 ) {
                     items(choices.size) { index ->
-                        TextButton(
-                            onClick = {
-                                val selection =
-                                    if (pickingMonth) month.withMonth(index + 1)
-                                    else month.withYear(years.first + index)
-                                onMonth(selection)
-                                picker = ""
-                            },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        ) { Text(choices[index]) }
+                        val isSelected = index == selectedIndex
+                        val onPickChoice = {
+                            val selection =
+                                if (pickingMonth) month.withMonth(index + 1)
+                                else month.withYear(years.first + index)
+                            onMonth(selection)
+                            picker = ""
+                        }
+                        if (isSelected) {
+                            FilledTonalButton(
+                                onClick = onPickChoice,
+                                shape = MaterialTheme.shapes.small,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) { Text(choices[index]) }
+                        } else {
+                            TextButton(
+                                onClick = onPickChoice,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            ) { Text(choices[index]) }
+                        }
                     }
                 }
             },

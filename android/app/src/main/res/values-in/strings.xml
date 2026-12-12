@@ -359,4 +359,5 @@
     <string name="open_for_correction">Buka untuk koreksi</string>
     <string name="keep_current_entry">Pertahankan isian</string>
     <string name="rupiah_format_error">Gunakan angka rupiah bulat saja (contoh: 25000 atau Rp 25.000). Format desimal atau meragukan tidak dapat digunakan.</string>
+    <string name="edit_short">Ubah</string>
 </resources>

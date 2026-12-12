@@ -1,16 +1,19 @@
 package id.basokanggito.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
@@ -70,19 +73,35 @@ internal fun Journal(
 
 @Composable
 internal fun DateSelector(date: LocalDate, onDate: (LocalDate) -> Unit, onPick: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { onDate(date.minusDays(1)) }, modifier = Modifier.size(48.dp)) { AppIcon(R.drawable.ic_back, description = stringResource(R.string.previous_date)) }
-        Box(Modifier.weight(1f).then(if (onPick != null) Modifier.clickable(onClick = onPick).heightIn(min = 48.dp) else Modifier).padding(horizontal = Space.small), contentAlignment = Alignment.Center) {
-            Text(dateLabel(date), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    LedgerSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = Space.tiny, vertical = Space.tiny), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onDate(date.minusDays(1)) }, modifier = Modifier.size(48.dp)) { AppIcon(R.drawable.ic_back, description = stringResource(R.string.previous_date)) }
+            Box(Modifier.weight(1f).padding(horizontal = Space.tiny), contentAlignment = Alignment.Center) {
+                if (onPick != null) {
+                    Surface(
+                        onClick = onPick,
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Box(Modifier.padding(horizontal = Space.medium, vertical = Space.small), contentAlignment = Alignment.Center) {
+                            Text(dateLabel(date), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        }
+                    }
+                } else {
+                    Text(dateLabel(date), style = MaterialTheme.typography.titleMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(horizontal = Space.small))
+                }
+            }
+            IconButton(onClick = { onDate(date.plusDays(1)) }, modifier = Modifier.size(48.dp)) { AppIcon(R.drawable.ic_next, description = stringResource(R.string.next_date)) }
         }
-        IconButton(onClick = { onDate(date.plusDays(1)) }, modifier = Modifier.size(48.dp)) { AppIcon(R.drawable.ic_next, description = stringResource(R.string.next_date)) }
     }
 }
 
 @Composable
 internal fun Summary(entries: List<JournalEntry>, realTotals: BookTotals? = null) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+    LedgerSurface(shape = MaterialTheme.shapes.large) {
+        Column(Modifier.fillMaxWidth().padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
                     Text(stringResource(R.string.net_sales), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -91,22 +110,25 @@ internal fun Summary(entries: List<JournalEntry>, realTotals: BookTotals? = null
                 }
                 if (LocalDensity.current.fontScale <= 1.3f) IconBadge(R.drawable.ic_chart, accent = true)
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            if (LocalDensity.current.fontScale > 1.3f) {
-                MoneyRow(stringResource(R.string.received), realTotals?.received ?: entries.sumOf { it.received })
-                MoneyRow(stringResource(R.string.shopping), realTotals?.expenses ?: entries.filter { it.isExpense }.sumOf { it.amount })
-            } else Row(horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.received), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AmountText(realTotals?.received ?: entries.sumOf { it.received }, style = MaterialTheme.typography.titleMedium)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.shopping), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AmountText(realTotals?.expenses ?: entries.filter { it.isExpense }.sumOf { it.amount }, style = MaterialTheme.typography.titleMedium)
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                if (LocalDensity.current.fontScale > 1.3f) {
+                    Column(Modifier.fillMaxWidth().padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
+                        MoneyRow(stringResource(R.string.received), realTotals?.received ?: entries.sumOf { it.received })
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        MoneyRow(stringResource(R.string.shopping), realTotals?.expenses ?: entries.filter { it.isExpense }.sumOf { it.amount })
+                    }
+                } else Row(Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.received), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AmountText(realTotals?.received ?: entries.sumOf { it.received }, style = MaterialTheme.typography.titleMedium)
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(stringResource(R.string.shopping), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AmountText(realTotals?.expenses ?: entries.filter { it.isExpense }.sumOf { it.amount }, style = MaterialTheme.typography.titleMedium)
+                    }
                 }
             }
             if (realTotals != null) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 MoneyRow(stringResource(R.string.cash_difference), realTotals.cashDifference)
             }
         }
@@ -132,30 +154,41 @@ internal fun EntryActions(onSale: () -> Unit, onExpense: () -> Unit, onShoppingR
     }
     val shopping: @Composable (Modifier) -> Unit = { modifier ->
         FilledTonalButton(onClick = onExpense, shape = MaterialTheme.shapes.medium,
-            colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer),
             modifier = modifier.heightIn(min = 56.dp)) {
             AppIcon(R.drawable.ic_shopping); Spacer(Modifier.width(Space.small)); Text(stringResource(R.string.add_shopping))
         }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth >= 340.dp && LocalDensity.current.fontScale <= 1.3f) Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) { sale(Modifier.weight(1f)); shopping(Modifier.weight(1f)) }
-        else Column(verticalArrangement = Arrangement.spacedBy(Space.small)) { sale(Modifier.fillMaxWidth()); shopping(Modifier.fillMaxWidth()) }
-    }
-    if (onShoppingRecap != null) {
-        OutlinedButton(
-            onClick = onShoppingRecap,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        ) {
-            AppIcon(R.drawable.ic_chart)
-            Spacer(Modifier.width(Space.small))
-            Text(stringResource(R.string.shopping_recap_title))
+    Column(verticalArrangement = Arrangement.spacedBy(Space.small)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 340.dp && LocalDensity.current.fontScale <= 1.3f) Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) { sale(Modifier.weight(1f)); shopping(Modifier.weight(1f)) }
+            else Column(verticalArrangement = Arrangement.spacedBy(Space.small)) { sale(Modifier.fillMaxWidth()); shopping(Modifier.fillMaxWidth()) }
+        }
+        if (onShoppingRecap != null) {
+            Surface(
+                onClick = onShoppingRecap,
+                shape = MaterialTheme.shapes.medium,
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = Space.medium, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Space.small),
+                ) {
+                    AppIcon(R.drawable.ic_chart)
+                    Text(stringResource(R.string.shopping_recap_title), style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                    AppIcon(R.drawable.ic_next)
+                }
+            }
         }
     }
 }
 
 @Composable
 internal fun History(entries: List<JournalEntry>, modifier: Modifier = Modifier, onEntry: (JournalEntry) -> Unit, real: Boolean = false) {
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
+    LedgerSurface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
         Column {
             SectionTitle(stringResource(R.string.history), Modifier.padding(horizontal = Space.medium, vertical = 12.dp))
             if (entries.isEmpty()) {
@@ -170,28 +203,45 @@ internal fun History(entries: List<JournalEntry>, modifier: Modifier = Modifier,
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TransactionRow(entry: JournalEntry, showPending: Boolean = true, onClick: () -> Unit) {
     val largeText = LocalDensity.current.fontScale > 1.3f
+    val amountColor = if (entry.voided) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified
     Row(Modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.view_details, entryTitle(entry)), onClick = onClick)
         .semantics(mergeDescendants = true) {}.padding(horizontal = Space.medium, vertical = 12.dp).heightIn(min = 56.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
         IconBadge(if (entry.isExpense) R.drawable.ic_shopping else R.drawable.ic_sale, accent = entry.isExpense)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(entryTitle(entry), style = MaterialTheme.typography.labelLarge)
+            Text(entryTitle(entry), style = MaterialTheme.typography.labelLarge, color = if (entry.voided) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
             if (entry.isExpense || entry.customer.isNotBlank() || entry.channel != "Langsung") {
                 Text(if (entry.isExpense) pluralStringResource(R.plurals.item_count, entry.lines.size, entry.lines.size) else entry.customer.ifEmpty { stringResource(R.string.daily_total) },
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (entry.voided) Text(stringResource(R.string.voided), style = MaterialTheme.typography.bodyMedium)
-            else if (!entry.isExpense && !entry.isReceipt) Text(stringResource(if (entry.immediatePayment) R.string.paid_payment_received else if (entry.received == entry.amount) R.string.paid else R.string.unpaid), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (entry.syncState == "failed" || (showPending && entry.syncState.isNotEmpty())) Text(stringResource(if (entry.syncState == "failed") R.string.sync_review else R.string.sync_pending),
-                color = if (entry.syncState == "failed") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium)
-            if (largeText) AmountText(entry.amount, style = MaterialTheme.typography.titleMedium)
+            val showSaleStatus = !entry.voided && !entry.isExpense && !entry.isReceipt
+            val showSyncStatus = entry.syncState == "failed" || (showPending && entry.syncState.isNotEmpty())
+            if (entry.voided || showSaleStatus || showSyncStatus) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.tiny), verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
+                    if (entry.voided) {
+                        StatusBadge(stringResource(R.string.voided), StatusTone.Voided)
+                    } else if (showSaleStatus) {
+                        val settled = entry.immediatePayment || entry.received == entry.amount
+                        StatusBadge(
+                            text = stringResource(if (entry.immediatePayment) R.string.paid_payment_received else if (entry.received == entry.amount) R.string.paid else R.string.unpaid),
+                            tone = if (settled) StatusTone.Paid else StatusTone.Unpaid,
+                        )
+                    }
+                    if (showSyncStatus) {
+                        StatusBadge(
+                            text = stringResource(if (entry.syncState == "failed") R.string.sync_review else R.string.sync_pending),
+                            tone = if (entry.syncState == "failed") StatusTone.Review else StatusTone.Voided,
+                        )
+                    }
+                }
+            }
+            if (largeText) AmountText(entry.amount, style = MaterialTheme.typography.titleMedium, color = amountColor)
         }
-        if (!largeText) AmountText(entry.amount, style = MaterialTheme.typography.titleMedium)
+        if (!largeText) AmountText(entry.amount, style = MaterialTheme.typography.titleMedium, color = amountColor)
         if (!largeText) AppIcon(R.drawable.ic_next, modifier = Modifier.padding(top = 2.dp))
     }
 }
@@ -249,7 +299,7 @@ internal fun MonthlyRecap(entries: List<JournalEntry>, month: YearMonth, onMonth
         SectionTitle(stringResource(R.string.by_day))
         if (monthly.isEmpty()) Text(stringResource(if (realRecords == null) R.string.month_empty else R.string.month_empty_records))
         days.filter { it.hasRecords }.asReversed().forEach { day ->
-            Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().testTag("recap-day-${day.date}").clickable(role = Role.Button) { onDay(day.date.toString()) }) {
+            LedgerSurface(shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().testTag("recap-day-${day.date}").clickable(role = Role.Button) { onDay(day.date.toString()) }) {
                 Column(Modifier.padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(dateLabel(day.date), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -270,7 +320,7 @@ internal fun MonthlyRecap(entries: List<JournalEntry>, month: YearMonth, onMonth
 @Composable
 internal fun ChannelSummary(entries: List<JournalEntry>, modifier: Modifier = Modifier) {
     val channels = channelSales(entries)
-    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+    LedgerSurface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
             SectionTitle(stringResource(R.string.by_channel))
             Column {

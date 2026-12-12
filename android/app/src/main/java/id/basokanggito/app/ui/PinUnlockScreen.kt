@@ -1,5 +1,6 @@
 package id.basokanggito.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -69,6 +70,7 @@ internal fun PinUnlockScreen(
                                         colors = ButtonDefaults.filledTonalButtonColors(
                                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                             contentColor = MaterialTheme.colorScheme.onSurface),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                         shape = MaterialTheme.shapes.large,
                                         modifier = Modifier.weight(1f).heightIn(min = 80.dp)
                                             .testTag(if (digit == -2) "pin-backspace" else "pin-digit-$digit")

@@ -1,7 +1,9 @@
 package id.basokanggito.app.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.text.KeyboardOptions
@@ -9,6 +11,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.LocalFocusManager
@@ -20,14 +24,19 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import id.basokanggito.app.R
 
 @Composable
@@ -36,11 +45,73 @@ fun AppIcon(resource: Int, modifier: Modifier = Modifier, description: String? =
 }
 
 @Composable
-fun AmountText(amount: Number, modifier: Modifier = Modifier, style: TextStyle = MaterialTheme.typography.titleLarge) {
+fun AmountText(
+    amount: Number,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.titleLarge,
+    color: Color = Color.Unspecified,
+) {
     val description = stringResource(R.string.currency_accessibility, java.text.NumberFormat.getIntegerInstance(Indonesian).format(amount))
-    Text(rupiah(amount), style = style, modifier = modifier.semantics {
-        contentDescription = description
-    })
+    val formatted = rupiah(amount)
+    val heroPrefix = style.fontSize >= 28.sp && formatted.startsWith("Rp ")
+    val display = if (heroPrefix) buildAnnotatedString {
+        withStyle(SpanStyle(
+            fontSize = style.fontSize * 0.65f,
+            fontWeight = FontWeight.Medium,
+            color = if (color != Color.Unspecified) color else MaterialTheme.colorScheme.onSurfaceVariant,
+        )) {
+            append("Rp ")
+        }
+        append(formatted.removePrefix("Rp "))
+    } else AnnotatedString(formatted)
+    Text(
+        text = display,
+        style = style.copy(fontFeatureSettings = "tnum"),
+        color = color,
+        modifier = modifier.semantics {
+            contentDescription = description
+        },
+    )
+}
+
+@Composable
+internal fun LedgerSurface(
+    modifier: Modifier = Modifier,
+    shape: Shape = MaterialTheme.shapes.large,
+    color: Color = MaterialTheme.colorScheme.surface,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        shape = shape,
+        color = color,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        content = content,
+    )
+}
+
+internal enum class StatusTone { Paid, Unpaid, Voided, Review }
+
+@Composable
+internal fun StatusBadge(text: String, tone: StatusTone, modifier: Modifier = Modifier) {
+    val (container, contentColor) = when (tone) {
+        StatusTone.Paid -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        StatusTone.Unpaid -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer
+        StatusTone.Voided -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+        StatusTone.Review -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+    }
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = container,
+        contentColor = contentColor,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
 }
 
 @Composable
@@ -58,20 +129,22 @@ fun EntryInput(
     val keyboard = LocalSoftwareKeyboardController.current
     val formatError = if (money && value.isNotEmpty() && !value.all(Char::isDigit)) stringResource(R.string.rupiah_format_error) else null
     val resolvedError = formatError ?: error
+    val baseStyle = if (prominent) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.bodyLarge
+    val containerColor = if (prominent) MaterialTheme.colorScheme.surfaceContainerLow else MaterialTheme.colorScheme.surface
     OutlinedTextField(
         value = value, onValueChange = { onChange(if (money) normalizeRupiahInput(it) else it) },
         label = { Text(label) }, singleLine = true,
-        textStyle = if (prominent) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.bodyLarge,
-        prefix = if (money) ({ Text(stringResource(R.string.currency_symbol), style = if (prominent) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(end = 6.dp)) }) else null,
+        textStyle = if (money) baseStyle.copy(fontFeatureSettings = "tnum") else baseStyle,
+        prefix = if (money) ({ Text(stringResource(R.string.currency_symbol), style = if (prominent) MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium) else MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 6.dp)) }) else null,
         visualTransformation = if (money) RupiahGrouping else VisualTransformation.None,
         isError = resolvedError != null,
         supportingText = resolvedError?.let { { Text(it) } },
         keyboardOptions = KeyboardOptions(keyboardType = if (money) KeyboardType.Number else KeyboardType.Text, imeAction = imeAction),
         keyboardActions = KeyboardActions(onNext = { if (onNext != null) onNext() else focus.moveFocus(FocusDirection.Next) }, onDone = { keyboard?.hide(); focus.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surface,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-            errorContainerColor = MaterialTheme.colorScheme.surface,
+            focusedContainerColor = containerColor,
+            unfocusedContainerColor = containerColor,
+            errorContainerColor = containerColor,
             disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             focusedBorderColor = MaterialTheme.colorScheme.primary,
             unfocusedBorderColor = MaterialTheme.colorScheme.outline,
@@ -178,7 +251,7 @@ internal fun UtilityPage(title: Int, onBack: (() -> Unit)? = null, backEnabled: 
 
 @Composable
 internal fun UtilitySection(title: Int, icon: Int, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+    LedgerSurface(shape = MaterialTheme.shapes.large) {
         Column(Modifier.fillMaxWidth().padding(Space.large), verticalArrangement = Arrangement.spacedBy(Space.medium)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.medium)) {
                 IconBadge(icon)

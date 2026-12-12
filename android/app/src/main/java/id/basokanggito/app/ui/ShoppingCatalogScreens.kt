@@ -1,6 +1,7 @@
 package id.basokanggito.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -11,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -66,10 +69,8 @@ internal fun ShoppingCatalogPicker(
     BackHandler(editingId != null && !saving) { closeEditor() }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(), contentPadding = PaddingValues(20.dp),
-            verticalArrangement = Arrangement.spacedBy(Space.medium)) {
+            verticalArrangement = Arrangement.spacedBy(Space.small)) {
             item {
-                TextButton(onClick = { if (editingId != null) closeEditor() else onBack() }, enabled = !saving,
-                    modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.back)) }
                 SectionTitle(stringResource(if (editingId == null) R.string.catalog_choose else if (editingId!!.isEmpty()) R.string.catalog_add else R.string.catalog_edit))
             }
             if (error.isNotEmpty()) item {
@@ -124,23 +125,37 @@ internal fun ShoppingCatalogPicker(
                 }
                 if (matches.isEmpty()) item { Text(stringResource(R.string.catalog_empty)) }
                 items(matches, key = { it.id }) { item ->
-                    Column(verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        TextButton(onClick = { onSelect(item) }, enabled = !item.archived && !saving,
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), contentPadding = PaddingValues(vertical = Space.small)) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
-                                Text(item.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth())
-                                if (item.unit.isNotBlank()) Text(stringResource(R.string.catalog_default_unit, item.unit), modifier = Modifier.fillMaxWidth())
-                                if (item.archived) Text(stringResource(R.string.catalog_archived), modifier = Modifier.fillMaxWidth())
+                    val editDescription = stringResource(R.string.catalog_edit_named, item.name)
+                    LedgerSurface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                Modifier.weight(1f)
+                                    .clickable(enabled = !item.archived && !saving, role = Role.Button) { onSelect(item) }
+                                    .padding(start = Space.medium, top = 12.dp, bottom = 12.dp, end = Space.small),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(Space.small),
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(item.name, style = MaterialTheme.typography.titleMedium, color = if (item.archived) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+                                    if (item.unit.isNotBlank()) Text(stringResource(R.string.catalog_default_unit, item.unit), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    usage[item.id]?.let { used ->
+                                        Text(stringResource(R.string.catalog_usage, used.count, dateLabel(LocalDate.parse(used.lastDate))),
+                                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (item.archived) StatusBadge(stringResource(R.string.catalog_archived), StatusTone.Voided)
+                                }
+                                if (!item.archived) AppIcon(R.drawable.ic_next)
                             }
-                            if (!item.archived) AppIcon(R.drawable.ic_next)
-                        }
-                        usage[item.id]?.let { used ->
-                            Text(stringResource(R.string.catalog_usage, used.count, dateLabel(LocalDate.parse(used.lastDate))),
-                                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        TextButton(onClick = { edit(item) }, enabled = !saving, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text(stringResource(R.string.catalog_edit_named, item.name))
+                            TextButton(
+                                onClick = { edit(item) },
+                                enabled = !saving,
+                                modifier = Modifier.heightIn(min = 48.dp).padding(end = Space.tiny).semantics { contentDescription = editDescription },
+                            ) {
+                                Text(stringResource(R.string.edit_short))
+                            }
                         }
                     }
                 }
