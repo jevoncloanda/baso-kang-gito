@@ -17,7 +17,14 @@ import id.basokanggito.app.R
 import id.basokanggito.app.data.AccessState
 
 @Composable
-internal fun ToolsScreen(access: AccessState, onBack: () -> Unit, onBackup: () -> Unit, onPin: () -> Unit, onDevices: () -> Unit) {
+internal fun ToolsScreen(
+    access: AccessState,
+    onBack: () -> Unit,
+    onBackup: () -> Unit,
+    onPin: () -> Unit,
+    onDevices: () -> Unit,
+    onPosMenu: () -> Unit = {},
+) {
     val context = LocalContext.current
     val appearance = rememberAppAppearance()
     var showAppearance by remember { mutableStateOf(false) }
@@ -47,6 +54,9 @@ internal fun ToolsScreen(access: AccessState, onBack: () -> Unit, onBackup: () -
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 UtilityAction(R.string.access_devices, R.string.tools_devices_description, onDevices)
             }
+        }
+        UtilitySection(R.string.pos_tools_section, R.drawable.ic_pos) {
+            UtilityAction(R.string.pos_menu_title, R.string.pos_menu_description, onPosMenu)
         }
         UtilitySection(R.string.tools_data, R.drawable.ic_backup) {
             UtilityAction(R.string.backup_title, R.string.tools_backup_description, onBackup)

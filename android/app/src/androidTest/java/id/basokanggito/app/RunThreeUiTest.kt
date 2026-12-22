@@ -57,7 +57,7 @@ class RunThreeUiTest {
         awaitText("Shopping items")
         compose.onNodeWithContentDescription("Item 1 name").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Customers & Bon").performClick()
+        compose.onNodeWithText("Customers").performClick()
         awaitText("Run 3 synthetic customer")
         compose.onNodeWithText("Run 3 synthetic customer").performScrollTo().performClick()
         awaitText("Linked sales")

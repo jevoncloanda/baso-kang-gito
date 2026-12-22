@@ -198,7 +198,7 @@ class FunctionalNotebookTest {
         compose.waitUntil(5_000) { runBlocking { app.repository.dao.meta("draft")?.let { JSONObject(it).getJSONObject("sale").getString("amount") == "41000" } == true } }
         val draft = runBlocking { JSONObject(app.repository.dao.meta("draft")!!) }
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Customers & Bon").performClick(); awaitText("Search name or phone")
+        compose.onNodeWithText("Customers").performClick(); awaitText("Search name or phone")
         compose.runOnIdle { session = "authenticated-1" }
         compose.onNodeWithText("Search name or phone").assertExists()
         compose.runOnIdle { session = "authenticated-2" }
@@ -301,7 +301,7 @@ class FunctionalNotebookTest {
             Assert.assertEquals(100000L, sale.amount); Assert.assertEquals(40000L, sale.received); Assert.assertNotNull(sale.customerId)
             screenshot("customer-partial-sale")
             compose.onNodeWithContentDescription("Back").performClick(); awaitText("Add sale")
-            compose.onNodeWithText("Customers & Bon").performClick(); awaitText("Search name or phone")
+            compose.onNodeWithText("Customers").performClick(); awaitText("Search name or phone")
             compose.onNodeWithText("Search name or phone").performTextInput("9112233")
             Espresso.closeSoftKeyboard(); awaitText("UI Bon customer"); compose.onNodeWithText("UI Bon customer").performScrollTo().performClick()
             compose.waitUntil(10_000) { compose.onAllNodesWithTag("customer-detail").fetchSemanticsNodes().isNotEmpty() }
@@ -339,7 +339,7 @@ class FunctionalNotebookTest {
             }
         }
         awaitText("Add sale")
-        compose.onNodeWithText("Customers & Bon").performClick()
+        compose.onNodeWithText("Customers").performClick()
         awaitText("Expanded customer"); compose.onNodeWithText("Expanded customer").performClick()
         awaitText("Edit customer")
         compose.onNodeWithTag("customer-split").assertIsDisplayed()
@@ -363,7 +363,7 @@ class FunctionalNotebookTest {
             CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides localized.resources.configuration) { BasoTheme(false) { FunctionalNotebook() } }
         }
         awaitText("Catat penjualan")
-        compose.onNodeWithText("Pelanggan & Bon").performClick()
+        compose.onNodeWithText("Pelanggan").performClick()
         awaitText("Cari nama atau nomor telepon")
         compose.onNodeWithText("Tambah pelanggan").performClick()
         compose.onNodeWithText("Nama pelanggan").performTextInput("Pelanggan uji")
@@ -408,7 +408,7 @@ class FunctionalNotebookTest {
         val restoration = StateRestorationTester(compose)
         restoration.setContent { BasoTheme { FunctionalNotebook() } }
         awaitText("Add sale")
-        compose.onNodeWithText("Customers & Bon").performClick()
+        compose.onNodeWithText("Customers").performClick()
         awaitText("Add customer")
         compose.onNodeWithText("Add customer").performClick()
         compose.onNodeWithText("Customer name").performTextInput("Parked Customer")
@@ -524,7 +524,7 @@ class FunctionalNotebookTest {
         compose.onNodeWithContentDescription(compose.activity.getString(R.string.previous_date)).performScrollTo().performClick()
         awaitText("Pelanggan Kemarin")
 
-        compose.onNodeWithText("Customers & Bon").performClick()
+        compose.onNodeWithText("Customers").performClick()
         awaitText("Search name or phone")
         compose.onNodeWithTag("customer-list").performScrollToNode(hasText("Bon Pelanggan 20"))
         compose.onNodeWithText("Bon Pelanggan 20").assertIsDisplayed().performClick()
@@ -560,7 +560,7 @@ class FunctionalNotebookTest {
         compose.onNodeWithText("25000").assertExists()
         compose.onNodeWithContentDescription("Kembali").performClick()
 
-        compose.onNodeWithText("Pelanggan & Bon").performClick()
+        compose.onNodeWithText("Pelanggan").performClick()
         awaitText("Ibu Ani")
         compose.onNodeWithText("Ibu Ani").performClick()
         awaitText("Catat uang diterima")

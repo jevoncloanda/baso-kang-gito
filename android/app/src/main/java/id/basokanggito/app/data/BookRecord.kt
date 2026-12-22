@@ -29,6 +29,7 @@ data class BookRecord(
     val createdAt: String = Instant.EPOCH.toString(),
     val customerId: String? = null,
     val initialReceiptId: String? = null,
+    val origin: String = "manual",
 ) {
     val received: Long get() = receipts.filterNot { it.voided }.fold(0L) { sum, p -> Math.addExact(sum, p.amount) }
     fun withKnownChronology(previous: BookRecord?): BookRecord {
@@ -44,7 +45,7 @@ data class BookRecord(
     }
     fun json(): JSONObject = JSONObject().put("id", id).put("kind", kind).put("date", date).put("version", version)
         .put("amount", amount.toString()).put("note", note).put("voided", voided).put("createdAt", createdAt).apply {
-            if (kind == "sale") put("channel", channel).put("customer", customer).put("origin", "manual")
+            if (kind == "sale") put("channel", channel).put("customer", customer).put("origin", origin)
                 .put("customerId", customerId ?: JSONObject.NULL)
                 .put("entryKind", if (channel == "langsung") "individual" else "daily_aggregate")
                 .put("receipts", JSONArray(receipts.map { it.json() }))
@@ -66,7 +67,7 @@ data class BookRecord(
             return BookRecord(validId(json.getString("id")), kind, validDate(json.getString("date")), json.getInt("version").also { require(it > 0) }, total,
                 json.optString("channel"), json.optString("customer"), json.getString("note"), json.getBoolean("voided"), receipts, items, timestamp(json),
                 if (json.isNull("customerId")) null else validId(json.getString("customerId")),
-                if (json.isNull("initialReceiptId")) null else validId(json.getString("initialReceiptId")))
+                if (json.isNull("initialReceiptId")) null else validId(json.getString("initialReceiptId")), json.optString("origin", "manual"))
         }
     }
 }
@@ -103,8 +104,17 @@ fun applyLocally(op: JSONObject, before: BookRecord?): BookRecord {
                 before.copy(version = version + 1, receipts = before.receipts.map { if (it.id == receiptId) it.copy(date = date) else it })
             } else before.copy(date = date, version = version + 1)
         }
-        "save_sale" -> {
+        "save_sale", "checkout_pos" -> {
             require(before == null || before.kind == "sale")
+            require(before?.origin != "pos") { "pos_sale_locked" }
+            val isPos = op.getString("action") == "checkout_pos"
+            if (isPos) {
+                val order = data.getJSONObject("order")
+                require(before == null && order.getString("id") == id && order.getString("source") == PosSourceCounter &&
+                    data.getString("channel") == "langsung" && !data.has("paymentAmount"))
+                require(posOrderTotal(parsePosLines(id, order.getJSONArray("lines"))) == amount(data.getString("amount")))
+                require(data.getBoolean("paid") || !data.isNull("customerId")) { "customer_required" }
+            }
             val channel = data.getString("channel").also { require(it in ChannelCodes) }
             val value = amount(data.getString("amount")); require(value >= (before?.received ?: 0)) { "below_received" }
             require(before == null || channel == before.channel || before.received == 0L) { "linked_receipts" }
@@ -117,7 +127,8 @@ fun applyLocally(op: JSONObject, before: BookRecord?): BookRecord {
             BookRecord(id, "sale", validDate(data.getString("date")), version + 1, value, channel,
                 if (before != null && customerId != null && customerId == before.customerId) before.customer else data.optString("customer").trim().also { require(it.length <= 200) },
                 data.optString("note").trim().also { require(it.length <= 1000) }, receipts = payments, createdAt = before?.createdAt ?: now, customerId = customerId,
-                initialReceiptId = before?.initialReceiptId ?: if (before == null) payments.firstOrNull()?.id else null)
+                initialReceiptId = before?.initialReceiptId ?: if (before == null) payments.firstOrNull()?.id else null,
+                origin = if (isPos) "pos" else "manual")
         }
         "save_expense" -> {
             require(before == null || before.kind == "expense")
@@ -138,6 +149,7 @@ fun applyLocally(op: JSONObject, before: BookRecord?): BookRecord {
             require(before != null)
             if (data.has("receiptId")) {
                 val receiptId = validId(data.getString("receiptId")); require(before.receipts.any { it.id == receiptId && !it.voided })
+                require(before.origin != "pos" || before.customerId != null) { "pos_payment_locked" }
                 before.copy(version = version + 1, receipts = before.receipts.map { if (it.id == receiptId) it.copy(voided = true) else it })
             } else {
                 require(before.received == 0L || data.optBoolean("includeReceipts")) { "linked_receipts" }

@@ -56,7 +56,7 @@ app.post('/test/acknowledgments',async(request,reply)=>{
 });
 app.addHook('onSend',async(request,reply,payload)=>{
   const body=request.body as {action?:string;recordId?:string}|undefined;
-  if(request.method==='POST'&&request.url==='/v1/operations'&&body?.recordId&&blockedAcknowledgments.has(body.recordId)&&reply.statusCode===200){
+  if(request.method==='POST'&&request.url.split('?')[0]==='/v1/operations'&&body?.recordId&&blockedAcknowledgments.has(body.recordId)&&reply.statusCode===200){
     droppedAttempts.set(body.recordId,(droppedAttempts.get(body.recordId)??0)+1);reply.raw.destroy();
   }
   return payload;
