@@ -12,7 +12,12 @@ export function registerBookkeeping(app: FastifyInstance, db: Kysely<Database>) 
       await authenticateDevice(db,request);
       await rateLimit(db,`financial:${request.ip}`,600);
     });
-    routes.post('/operations', async request => applyOperation(db,request.body));
+    routes.post<{Querystring:{pos?:string}}>('/operations', async request => {
+      const result = await applyOperation(db,request.body);
+      if (request.query.pos==='1' || result.record.kind!=='sale' || !result.record.posOrder) return result;
+      const { posOrder: _posOrder, ...record } = result.record;
+      return { ...result, record };
+    });
     routes.get<{Querystring:{after?:string;limit?:string;revision?:string}}>('/shopping-items',async request=>{
       const limit=Number(request.query.limit??100); const revision=request.query.revision;
       if (!Number.isInteger(limit)||limit<1||limit>100 || (revision!==undefined&&!/^(0|[1-9][0-9]{0,17})$/.test(revision))) throw new FinancialError(400,'invalid_query');
@@ -26,7 +31,7 @@ export function registerBookkeeping(app: FastifyInstance, db: Kysely<Database>) 
     });
     routes.get<{Params:{id:string};Querystring:{after?:string;limit?:string}}>('/customers/:id', async request =>
       customerHistory(db,uuid(request.params.id),request.query.after??'00000000-0000-0000-0000-000000000000',Number(request.query.limit??100)));
-    routes.get<{Querystring:{after?:string;limit?:string}}>('/changes', async request => changes(db,request.query.after??'0',Number(request.query.limit??100)));
+    routes.get<{Querystring:{after?:string;limit?:string;pos?:string}}>('/changes', async request => changes(db,request.query.after??'0',Number(request.query.limit??100),request.query.pos==='1'));
     routes.get<{Params:{id:string}}>('/records/:id', async (request,reply) => {
       const result=await record(db,uuid(request.params.id));
       if (!result) return reply.code(404).send({error:'not_found'});

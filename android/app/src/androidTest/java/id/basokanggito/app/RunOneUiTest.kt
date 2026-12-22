@@ -71,7 +71,7 @@ class RunOneUiTest {
         compose.onNodeWithText("GoFood - Mamat").performScrollTo().performClick()
         compose.onNodeWithText("GoFood - Mamat").assertIsSelected()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Customers & Bon").performClick()
+        compose.onNodeWithText("Customers").performClick()
         val search = compose.onNodeWithContentDescription(app.getString(R.string.customer_search))
         search.performTextInput("Ayu"); search.performImeAction()
         compose.onNodeWithText("Refinement Ayu").assertExists()

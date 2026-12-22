@@ -58,7 +58,7 @@ class RunTwoUiTest {
         val count = runBlocking { app.repository.dao.records().size }
         compose.setContent { BasoTheme(false) { FunctionalNotebook() } }
         awaitText("Add sale")
-        compose.onNodeWithText("Customers & Bon").performClick()
+        compose.onNodeWithText("Customers").performClick()
         awaitText("Run 2 Ayu")
         compose.onNodeWithText("Search name or phone").performTextInput("missing-customer")
         compose.onNodeWithText("No matching customers.").assertIsDisplayed()

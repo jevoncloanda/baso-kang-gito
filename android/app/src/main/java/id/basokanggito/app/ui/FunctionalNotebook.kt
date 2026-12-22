@@ -32,9 +32,9 @@ private fun displayChannel(code: String) = SalesChannels[ChannelCodes.indexOf(co
 private fun channelCode(label: String) = ChannelCodes[SalesChannels.indexOf(label).coerceAtLeast(0)]
 internal fun shouldRestoreCustomerForm(savedRoute: String, restoredRoute: String): Boolean {
     if (savedRoute == "customer_form") return true
-    val activeRoutes = setOf("sale", "expense", "receipt", "catalog_picker", "detail", "shopping_recap")
+    val activeRoutes = setOf("sale", "expense", "receipt", "catalog_picker", "detail", "shopping_recap", "pos_order", "pos_checkout")
     if (restoredRoute in activeRoutes) return false
-    if (savedRoute in activeRoutes || savedRoute in setOf("customers", "customer_picker", "recap")) return false
+    if (savedRoute in activeRoutes || savedRoute in setOf("pos", "customers", "customer_picker", "recap")) return false
     return true
 }
 internal fun presentation(state: NotebookState): List<JournalEntry> = state.records.flatMap { record ->
@@ -56,6 +56,8 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
         @Suppress("UNCHECKED_CAST") override fun <T : ViewModel> create(modelClass: Class<T>): T = NotebookViewModel(repository) as T
     } })
     val state by model.state.collectAsState()
+    val posMenu by model.posMenu.collectAsState()
+    val posOpenOrders by model.posOpenOrders.collectAsState()
     val syncing by repository.syncing.collectAsState()
     val saving by model.saving.collectAsState()
     val saved by model.saved.collectAsState()
@@ -80,6 +82,15 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
     var selectedCustomerId by rememberSaveable { mutableStateOf("") }
     var customerDraft by rememberSaveable { mutableStateOf("") }
     var detailReturn by rememberSaveable { mutableStateOf("journal") }
+    var customerPickerReturn by rememberSaveable { mutableStateOf("sale") }
+    var posMenuReturn by rememberSaveable { mutableStateOf("tools") }
+    var activePosOrderId by rememberSaveable { mutableStateOf("") }
+    var posCheckoutMode by rememberSaveable { mutableStateOf(PosPaymentMode.CASH.name) }
+    var posCheckoutCash by rememberSaveable { mutableStateOf("") }
+    var posCheckoutCustomerId by rememberSaveable { mutableStateOf("") }
+    var lastCheckoutId by rememberSaveable { mutableStateOf("") }
+    var lastPaidMethod by rememberSaveable { mutableStateOf(PosPaymentMode.CASH.name) }
+    var posCheckoutNotice by rememberSaveable { mutableStateOf(false) }
     var draftKind by rememberSaveable { mutableStateOf("") }
     var recordId by rememberSaveable { mutableStateOf(newId()) }
     var baseVersion by rememberSaveable { mutableIntStateOf(0) }
@@ -149,7 +160,11 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
     }
     fun changeCustomerDraft(draft: JSONObject) { customerDraft = draft.toString(); model.customerDraft(customerDraft) }
     fun beginCustomer(customer: Customer? = null) {
-        val returnTo = if (route in listOf("sale", "customer_picker")) "sale" else "customers"
+        val returnTo = when {
+            route == "customer_picker" -> customerPickerReturn
+            route == "sale" -> "sale"
+            else -> "customers"
+        }
         if (customerDraft.isEmpty() || customer != null) changeCustomerDraft((customer?.json() ?: JSONObject().put("id", newId()).put("version", 0)).put("returnTo", returnTo))
         else changeCustomerDraft(JSONObject(customerDraft).put("returnTo", returnTo))
         model.error.value = ""; route = "customer_form"
@@ -259,8 +274,11 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
     LaunchedEffect(savedCustomer) {
         savedCustomer?.let { customer ->
             val returnTo = customerDraft.takeIf { it.isNotEmpty() }?.let { JSONObject(it).optString("returnTo", "customers") } ?: "customers"
-            if (returnTo == "sale") { sale = sale.copy(customerId = customer.id, customer = customer.name); route = "sale"; persist() }
-            else { selectedCustomerId = customer.id; route = "customers" }
+            when (returnTo) {
+                "sale" -> { sale = sale.copy(customerId = customer.id, customer = customer.name); route = "sale"; persist() }
+                "pos_checkout" -> { posCheckoutCustomerId = customer.id; route = "pos_checkout" }
+                else -> { selectedCustomerId = customer.id; route = "customers" }
+            }
             customerDraft = ""; keyboard?.hide(); model.savedCustomer.value = null
         }
     }
@@ -299,8 +317,10 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
         }
         route = when (route) {
             "customer_form" -> JSONObject(customerDraft).optString("returnTo", "customers")
-            "customer_picker" -> "sale"
+            "customer_picker" -> customerPickerReturn
             "catalog_picker" -> { catalogLineId = ""; "expense" }
+            "pos_order" -> "pos"
+            "pos_checkout" -> if (posOpenOrders.any { it.id == activePosOrderId }) "pos_order" else "pos"
             "customers" -> { selectedCustomerId = ""; "customers" }
             "receipt" -> "detail"
             "detail" -> detailReturn
@@ -328,9 +348,33 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
         }
         draftKind = kind; route = kind; persist()
     }
-    BackHandler(!showBackup && securityScreen.isEmpty() && (route !in listOf("journal", "recap", "customers") || (route == "customers" && selectedCustomerId.isNotEmpty())) && !saving, ::back)
+    BackHandler(!showBackup && securityScreen.isEmpty() && (route !in listOf("journal", "pos", "recap", "customers") || (route == "customers" && selectedCustomerId.isNotEmpty())) && !saving, ::back)
     if (securityScreen == "tools") {
-        ToolsScreen(accessState, { securityScreen = "" }, { securityScreen = ""; showBackup = true }, { securityScreen = "pin" }, { securityScreen = "devices" })
+        ToolsScreen(
+            access = accessState,
+            onBack = { securityScreen = "" },
+            onBackup = { securityScreen = ""; showBackup = true },
+            onPin = { securityScreen = "pin" },
+            onDevices = { securityScreen = "devices" },
+            onPosMenu = { posMenuReturn = "tools"; securityScreen = "pos_menu" },
+        )
+        return
+    }
+    if (securityScreen == "pos_menu") {
+        PosMenuScreen(
+            items = posMenu,
+            error = financialError(error),
+            saving = saving,
+            onBack = { model.error.value = ""; securityScreen = if (posMenuReturn == "tools") "tools" else "" },
+            onSaveItem = { id, name, price, category, isAvailable, active, expectedVersion, done ->
+                model.savePosMenuItem(id, name, price, category, isAvailable, active, expectedVersion) { done() }
+            },
+            onToggleAvailability = model::setPosMenuAvailability,
+            onReorder = model::reorderPosMenuItems,
+            conflicts = state.pending.filter { it.state == "failed" }.map { it.recordId }.toSet(),
+            onReview = { id -> model.review(id) { if (!it) model.error.value = "server_version_unavailable" } },
+            onClearError = { model.error.value = "" },
+        )
         return
     }
     if (securityScreen == "pin") { ChangePinScreen({ securityScreen = "tools" }); return }
@@ -341,18 +385,37 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
     val entries = presentation(state)
     val selected = state.records.find { it.id == selectedId }
     val date = LocalDate.parse(if (route == "journal") journalDateText else dateText)
-    val nested = route in listOf("sale", "expense", "receipt", "detail", "customer_form", "customer_picker", "catalog_picker", "shopping_recap") || (route == "customers" && selectedCustomerId.isNotEmpty())
-    val customerNavigation = route in listOf("customers", "customer_form", "customer_picker") || (route in listOf("detail", "receipt") && detailReturn == "customers")
-    fun navigationIcon(destination: String) = when (destination) { "journal" -> R.drawable.ic_book; "customers" -> R.drawable.ic_customers; else -> R.drawable.ic_chart }
+    val nested = route in listOf("sale", "expense", "receipt", "detail", "customer_form", "customer_picker", "catalog_picker", "shopping_recap", "pos_order", "pos_checkout") || (route == "customers" && selectedCustomerId.isNotEmpty())
+    val customerNavigation = route in listOf("customers", "customer_form") || (route == "customer_picker" && customerPickerReturn == "customers") || (route in listOf("detail", "receipt") && detailReturn == "customers")
+    val posNavigation = route in listOf("pos", "pos_order", "pos_checkout") ||
+        (route == "customer_picker" && customerPickerReturn == "pos_checkout") || (route == "detail" && detailReturn == "pos")
+    fun navigationIcon(destination: String) = when (destination) {
+        "journal" -> R.drawable.ic_book
+        "pos" -> R.drawable.ic_pos
+        "customers" -> R.drawable.ic_customers
+        else -> R.drawable.ic_chart
+    }
+    val topTabs = listOf(
+        "journal" to R.string.daily_book,
+        "pos" to R.string.pos_tab,
+        "customers" to R.string.customers_tab,
+        "recap" to R.string.recap,
+    )
     val formError = financialError(error)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val rail = maxWidth >= 600.dp
         Row(Modifier.fillMaxSize()) {
             if (rail) NavigationRail(Modifier.fillMaxHeight().testTag("navigation-rail"), containerColor = MaterialTheme.colorScheme.surface) {
                 Spacer(Modifier.height(64.dp))
-                listOf("journal" to R.string.daily_book, "customers" to R.string.customers_bon, "recap" to R.string.recap).forEach { (destination, label) ->
-                    NavigationRailItem(selected = route == destination || (nested && destination == if (customerNavigation) "customers" else "journal"), onClick = { route = destination; selectedCustomerId = ""; persist() },
-                        icon = { AppIcon(navigationIcon(destination)) }, label = { Text(stringResource(label)) },
+                topTabs.forEach { (destination, label) ->
+                    val nestedOwner = when {
+                        posNavigation -> "pos"
+                        customerNavigation -> "customers"
+                        else -> "journal"
+                    }
+                    NavigationRailItem(selected = route == destination || (nested && destination == nestedOwner), onClick = { route = destination; selectedCustomerId = ""; posCheckoutNotice = false; persist() },
+                        icon = { AppIcon(navigationIcon(destination)) },
+                        label = { Text(stringResource(label), maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
                         colors = NavigationRailItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer, selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary))
                 }
             }
@@ -371,6 +434,8 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                                 "customers" -> R.string.customers_bon
                                 "customer_picker" -> R.string.select_customer
                                 "customer_form" -> R.string.customer_details
+                                "pos", "pos_order" -> R.string.pos_title
+                                "pos_checkout" -> R.string.pos_checkout_title
                                 else -> R.string.daily_book
                             }),
                             style = MaterialTheme.typography.titleLarge,
@@ -381,7 +446,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                     }
                     val syncStatus = notebookSyncStatus(state.pending.any { it.state == "failed" }, state.meta["syncError"].orEmpty().isNotEmpty(),
                         syncConfigured(), state.pending.isNotEmpty(), state.meta["lastSync"].orEmpty().isNotEmpty(), syncing)
-                    val isEntryForm = route in setOf("sale", "expense", "receipt", "customer_form")
+                    val isEntryForm = route in setOf("sale", "expense", "receipt", "customer_form", "pos_order", "pos_checkout")
                     val showSyncStrip = !isEntryForm || syncStatus == R.string.sync_review
                     if (showSyncStrip) {
                         Surface(color = MaterialTheme.colorScheme.surface,
@@ -415,8 +480,9 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                 }
             }, bottomBar = {
                 if (!rail && !nested) NavigationBar(Modifier.testTag("navigation-bottom"), containerColor = MaterialTheme.colorScheme.surface) {
-                    listOf("journal" to R.string.daily_book, "customers" to R.string.customers_bon, "recap" to R.string.recap).forEach { (destination, label) ->
-                        NavigationBarItem(selected = route == destination, onClick = { route = destination; selectedCustomerId = ""; persist() }, icon = { AppIcon(navigationIcon(destination)) }, label = { Text(stringResource(label)) },
+                    topTabs.forEach { (destination, label) ->
+                        NavigationBarItem(selected = route == destination, onClick = { route = destination; selectedCustomerId = ""; posCheckoutNotice = false; persist() }, icon = { AppIcon(navigationIcon(destination)) },
+                            label = { Text(stringResource(label), maxLines = 1, softWrap = false, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
                             colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer, selectedIconColor = MaterialTheme.colorScheme.primary, selectedTextColor = MaterialTheme.colorScheme.primary))
                     }
                 }
@@ -434,7 +500,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                                     sale = changed; persist()
                                 }
                             }, formError, real = true, editing = baseVersion > 0, saving = saving, onDate = { dateText = it.toString(); persist() }, customerControl = {
-                                CustomerSaleControl(sale, { sale = it; persist() }, { route = "customer_picker"; persist() })
+                                CustomerSaleControl(sale, { sale = it; persist() }, { customerPickerReturn = "sale"; route = "customer_picker"; persist() })
                             }, extra = {
                                 if (baseVersion > 0) EntryInput(stringResource(R.string.correction_reason), reason, { reason = it; persist() })
                                 TextButton(onClick = ::discardForm, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.discard_draft)) }
@@ -516,6 +582,7 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                             model.submit("add_receipt", recordId, baseVersion, JSONObject().put("id", receiptId).put("date", receiptDate).put("amount", receiptAmount).put("method", receiptMethod).put("reason", "Payment received"))
                         }
                         "detail" -> selected?.let { record ->
+                            val posOrder by remember(record.id) { model.posOrderForSale(record.id) }.collectAsState(initial = null)
                             RecordDetail(record, state, notice, formError, saving, actionCompleted = detailActionCompleted, onClearError = { model.error.value = "" }, onCorrectDate = { target, date, why, expected ->
                                 val data = JSONObject().put("date", date).put("reason", why)
                                 if (target.isNotEmpty()) data.put("receiptId", target)
@@ -525,16 +592,157 @@ fun FunctionalNotebook(journalReset: String = "", navigationSession: String = ""
                                 if (target.isNotEmpty()) data.put("receiptId", target)
                                 model.submit("void", record.id, expected, data)
                             }, onUseServer = { model.review(record.id) { success -> if (success) { route = "journal"; notice = false } else model.error.value = "server_version_unavailable" } },
-                                onReopen = { model.reopen(record.id, ::restoreEdit) }, onReopenPayment = { model.reopenPayment(record.id, ::restorePayment) })
+                                onReopen = { model.reopen(record.id, ::restoreEdit) }, onReopenPayment = { model.reopenPayment(record.id, ::restorePayment) },
+                                posOrder = posOrder, onReopenCheckout = {
+                                    model.reopenPosCheckout(record.id) {
+                                        activePosOrderId = record.id
+                                        route = "pos_order"
+                                        model.error.value = ""
+                                    }
+                                })
                         }
                         "customers", "customer_picker" -> CustomersScreen(state, if (route == "customer_picker") "" else selectedCustomerId, route == "customer_picker", formError,
                             onSelect = { customer ->
-                                if (route == "customer_picker") { sale = sale.copy(customerId = customer.id, customer = customer.name); route = "sale"; persist() }
-                                else selectedCustomerId = customer.id
+                                if (route == "customer_picker") {
+                                    if (customerPickerReturn == "pos_checkout") {
+                                        posCheckoutCustomerId = customer.id
+                                        route = "pos_checkout"
+                                    } else {
+                                        sale = sale.copy(customerId = customer.id, customer = customer.name); route = "sale"; persist()
+                                    }
+                                } else selectedCustomerId = customer.id
                             }, onAdd = { beginCustomer() }, onEdit = { beginCustomer(it) }, onRecord = { selectedId = it.id; detailReturn = "customers"; route = "detail"; notice = false },
                             onPayment = { detailReturn = "customers"; receive(it) }, onReview = { customer -> model.review(customer.id) { success -> if (!success) model.error.value = "server_version_unavailable" } },
                             onReopen = { customer -> model.reopenCustomer(customer.id) { edit -> changeCustomerDraft(edit.json().put("returnTo", "customers")); route = "customer_form" } },
                             listState = if (route == "customer_picker") customerPickerListState else customerListState)
+                        "pos" -> PosHomeScreen(
+                            menu = posMenu,
+                            openOrders = posOpenOrders,
+                            selectedOrderId = activePosOrderId,
+                            checkoutNotice = posCheckoutNotice,
+                            onViewCheckout = { selectedId = lastCheckoutId; detailReturn = "pos"; route = "detail"; notice = false },
+                            error = formError,
+                            saving = saving,
+                            onNewOrder = { openEditor ->
+                                posCheckoutNotice = false
+                                model.createPosOrder { created ->
+                                    activePosOrderId = created.id
+                                    if (openEditor) route = "pos_order"
+                                }
+                            },
+                            onSelectOrder = { orderId, openEditor ->
+                                posCheckoutNotice = false
+                                activePosOrderId = orderId
+                                if (openEditor) route = "pos_order"
+                            },
+                            onOpenMenu = { posMenuReturn = "pos"; securityScreen = "pos_menu" },
+                            onUpdateOrderDetails = model::updatePosOrderDetails,
+                            onAddMenuItem = { orderId, menuItemId -> model.addPosOrderLine(orderId, menuItemId) },
+                            onSetLineQuantity = { orderId, lineId, qty -> model.setPosOrderLineQuantity(orderId, lineId, qty) },
+                            onUpdateLineNote = { orderId, lineId, note, splitSingle ->
+                                model.updatePosOrderLineNote(orderId, lineId, note, splitSingle)
+                            },
+                            onCancelOrder = { orderId ->
+                                model.cancelPosOrder(orderId) {
+                                    if (activePosOrderId == orderId) activePosOrderId = ""
+                                }
+                            },
+                            onStartCheckout = { orderId ->
+                                activePosOrderId = orderId
+                                posCheckoutMode = PosPaymentMode.CASH.name
+                                lastPaidMethod = PosPaymentMode.CASH.name
+                                posCheckoutCash = ""
+                                posCheckoutCustomerId = ""
+                                model.error.value = ""
+                                route = "pos_checkout"
+                            },
+                        )
+                        "pos_order" -> {
+                            val currentOrder = posOpenOrders.find { it.id == activePosOrderId }
+                            if (currentOrder != null) {
+                                PosOrderScreen(
+                                    order = currentOrder,
+                                    menu = posMenu,
+                                    error = formError,
+                                    saving = saving,
+                                    onOpenMenu = { posMenuReturn = "pos"; securityScreen = "pos_menu" },
+                                    onUpdateDetails = { label, serviceType, note ->
+                                        model.updatePosOrderDetails(currentOrder.id, label, serviceType, note)
+                                    },
+                                    onAddMenuItem = { menuItemId -> model.addPosOrderLine(currentOrder.id, menuItemId) },
+                                    onSetLineQuantity = { lineId, qty -> model.setPosOrderLineQuantity(currentOrder.id, lineId, qty) },
+                                    onUpdateLineNote = { lineId, note, splitSingle ->
+                                        model.updatePosOrderLineNote(currentOrder.id, lineId, note, splitSingle)
+                                    },
+                                    onCancelOrder = {
+                                        model.cancelPosOrder(currentOrder.id) {
+                                            activePosOrderId = ""
+                                            route = "pos"
+                                        }
+                                    },
+                                    onSaveForLater = {
+                                        keyboard?.hide()
+                                        model.error.value = ""
+                                        route = "pos"
+                                    },
+                                    onPay = {
+                                        keyboard?.hide()
+                                        posCheckoutMode = PosPaymentMode.CASH.name
+                                        lastPaidMethod = PosPaymentMode.CASH.name
+                                        posCheckoutCash = ""
+                                        posCheckoutCustomerId = ""
+                                        model.error.value = ""
+                                        route = "pos_checkout"
+                                    },
+                                )
+                            } else {
+                                LaunchedEffect(Unit) { route = "pos" }
+                            }
+                        }
+                        "pos_checkout" -> {
+                            val currentOrder = posOpenOrders.find { it.id == activePosOrderId }
+                            if (currentOrder != null) {
+                                val mode = PosPaymentMode.entries.firstOrNull { it.name == posCheckoutMode } ?: PosPaymentMode.CASH
+                                val selectedBonCustomer = state.customers.find { it.id == posCheckoutCustomerId && !it.archived }
+                                PosCheckoutScreen(
+                                    order = currentOrder,
+                                    paymentMode = mode,
+                                    cashTenderedText = posCheckoutCash,
+                                    selectedCustomer = selectedBonCustomer,
+                                    error = formError,
+                                    saving = saving,
+                                    onPaymentMode = { lastPaidMethod = it.name; posCheckoutMode = it.name; model.error.value = "" },
+                                    onMoneyReceived = { paid ->
+                                        posCheckoutMode = if (paid) lastPaidMethod else PosPaymentMode.BON.name
+                                        model.error.value = ""
+                                    },
+                                    onCashTenderedChange = { posCheckoutCash = it; model.error.value = "" },
+                                    onChooseCustomer = {
+                                        keyboard?.hide()
+                                        customerPickerReturn = "pos_checkout"
+                                        route = "customer_picker"
+                                    },
+                                    onConfirm = { tendered ->
+                                        model.checkoutPosOrder(
+                                            orderId = currentOrder.id,
+                                            paymentMode = mode,
+                                            customerId = if (mode == PosPaymentMode.BON) selectedBonCustomer?.id else null,
+                                            cashTendered = tendered,
+                                        ) {
+                                            keyboard?.hide()
+                                            activePosOrderId = ""
+                                            posCheckoutCash = ""
+                                            posCheckoutCustomerId = ""
+                                            lastCheckoutId = it.id
+                                            posCheckoutNotice = true
+                                            route = "pos"
+                                        }
+                                    },
+                                )
+                            } else {
+                                LaunchedEffect(Unit) { route = "pos" }
+                            }
+                        }
                         "customer_form" -> if (customerDraft.isNotEmpty()) CustomerForm(JSONObject(customerDraft), formError, saving, ::changeCustomerDraft,
                             onDiscard = { val target = JSONObject(customerDraft).optString("returnTo", "customers"); customerDraft = ""; model.customerDraft(""); route = target; model.error.value = "" },
                             onSave = {
@@ -616,6 +824,12 @@ internal fun financialError(code: String): String = if (code.isEmpty()) "" else 
     "catalog_name_exists" -> R.string.catalog_name_exists
     "catalog_item_unavailable" -> R.string.catalog_unavailable
     "finish_draft_first" -> R.string.finish_draft_first
+    "pos_order_empty" -> R.string.pos_error_empty_order
+    "pos_too_many_lines" -> R.string.pos_error_too_many_lines
+    "pos_sale_locked" -> R.string.pos_sale_locked
+    "pos_payment_locked" -> R.string.pos_payment_locked
+    "cash_insufficient" -> R.string.pos_cash_insufficient
+    "menu_item_unavailable" -> R.string.pos_error_unavailable
     else -> R.string.invalid_record
 })
 
@@ -704,7 +918,7 @@ private fun ReceiptForm(date: LocalDate, amount: String, method: String, error: 
 }
 
 @Composable
-internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Boolean, error: String, saving: Boolean, actionCompleted: Int = 0, onClearError: () -> Unit = {}, onCorrectDate: (String, String, String, Int) -> Unit, onEdit: () -> Unit, onReceipt: () -> Unit, onVoid: (String, String, Int) -> Unit, onUseServer: () -> Unit, onReopen: () -> Unit, onReopenPayment: () -> Unit) {
+internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Boolean, error: String, saving: Boolean, actionCompleted: Int = 0, onClearError: () -> Unit = {}, onCorrectDate: (String, String, String, Int) -> Unit, onEdit: () -> Unit, onReceipt: () -> Unit, onVoid: (String, String, Int) -> Unit, onUseServer: () -> Unit, onReopen: () -> Unit, onReopenPayment: () -> Unit, posOrder: PosOrder? = null, onReopenCheckout: () -> Unit = {}) {
     var voidTarget by rememberSaveable(record.id) { mutableStateOf<String?>(null) }
     var voidVersion by rememberSaveable(record.id) { mutableIntStateOf(record.version) }
     var reason by rememberSaveable(record.id) { mutableStateOf("") }
@@ -728,6 +942,16 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
         voidTarget = target; voidVersion = record.version; reason = ""; dateTarget = null
     }
     val failed = state.pending.firstOrNull { it.recordId == record.id && it.state == "failed" }
+    var confirmReopenCheckout by rememberSaveable(record.id) { mutableStateOf(false) }
+    if (confirmReopenCheckout) {
+        AlertDialog(
+            onDismissRequest = { confirmReopenCheckout = false },
+            title = { Text(stringResource(R.string.pos_reopen_checkout)) },
+            text = { Text(stringResource(R.string.pos_reopen_checkout_message)) },
+            confirmButton = { TextButton(onClick = { confirmReopenCheckout = false; onReopenCheckout() }) { Text(stringResource(R.string.pos_reopen_checkout)) } },
+            dismissButton = { TextButton(onClick = { confirmReopenCheckout = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 640.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             if (notice) Text(stringResource(R.string.saved_local), color = MaterialTheme.colorScheme.primary)
@@ -753,6 +977,11 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
                 }
                 if (remote == null && JSONObject(failed.payload).getString("action") in listOf("save_sale", "save_expense")) TextButton(onClick = onReopen) { Text(stringResource(R.string.reopen_local)) }
                 val attempted = JSONObject(failed.payload)
+                if (attempted.getString("action") == "checkout_pos" && server == null) {
+                    TextButton(onClick = { confirmReopenCheckout = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.pos_reopen_checkout))
+                    }
+                }
                 if (attempted.getString("action") == "correct_date") Text(stringResource(R.string.date_correction_attempt, attempted.getJSONObject("data").getString("date")))
                 if (attempted.getString("action") == "add_receipt") {
                     val input = attempted.getJSONObject("data")
@@ -765,7 +994,17 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
                 LedgerSurface(shape = MaterialTheme.shapes.large) {
                     Column(Modifier.fillMaxWidth().padding(Space.medium), verticalArrangement = Arrangement.spacedBy(Space.small)) {
                         if (record.customer.isNotBlank()) Text(stringResource(R.string.customer_value, record.customer))
-                        if (record.note.isNotBlank()) Text(record.note, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (posOrder == null && record.note.isNotBlank()) Text(record.note, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        posOrder?.let { order ->
+                            Text(stringResource(R.string.pos_order_number, order.orderNumber), style = MaterialTheme.typography.titleMedium)
+                            if (order.label.isNotBlank()) Text(order.label)
+                            order.lines.forEach { line ->
+                                MoneyRow(stringResource(R.string.pos_line_quantity_name, line.quantity, line.nameSnapshot), line.subtotal)
+                                if (line.lineNote.isNotBlank()) Text(line.lineNote, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            if (order.note.isNotBlank()) Text(order.note, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
                         if (record.kind == "expense") {
                             record.items.forEachIndexed { idx, item ->
                                 MoneyRow(item.name, item.amount)
@@ -791,7 +1030,7 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
                                                 if (!payment.voided && !record.voided) {
                                                     Row(horizontalArrangement = Arrangement.spacedBy(Space.small)) {
                                                         TextButton(onClick = { correctDate(payment.id, payment.date) }, enabled = failed == null && !saving, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.correct_payment_date)) }
-                                                        TextButton(onClick = { startVoid(payment.id) }, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.void_payment)) }
+                                                        if (record.origin != "pos" || record.customerId != null) TextButton(onClick = { startVoid(payment.id) }, enabled = !saving, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error), modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.void_payment)) }
                                                     }
                                                 }
                                             }
@@ -804,11 +1043,12 @@ internal fun RecordDetail(record: BookRecord, state: NotebookState, notice: Bool
                     }
                 }
             }
-            if (record.kind != "expense" && !record.voided && record.received < record.amount) {
+            if (record.kind != "expense" && !record.voided && failed == null && record.received < record.amount) {
                 Button(onClick = onReceipt, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.add_receipt)) }
             }
             if (!record.voided) {
-                Button(onClick = onEdit, enabled = !saving, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.edit_record)) }
+                if (record.origin != "pos") Button(onClick = onEdit, enabled = !saving, shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(stringResource(R.string.edit_record)) }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 Column(verticalArrangement = Arrangement.spacedBy(Space.tiny)) {
                     TextButton(onClick = { correctDate("", record.date) }, enabled = failed == null && !saving, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.correct_business_date)) }

@@ -15,9 +15,10 @@ import java.util.concurrent.TimeUnit
 
 data class HttpResult(val status: Int, val body: JSONObject)
 class NotebookHttpClient(private val baseUrl: String, private val token: String, private val onAccessError: (Int, JSONObject) -> Unit = { _, _ -> }) {
-    fun upload(operation: JSONObject) = request("/v1/operations", operation.toString())
+    fun upload(operation: JSONObject) = request("/v1/operations?pos=1", operation.toString())
     fun post(path: String, body: JSONObject) = request(path, body.toString())
-    fun download(cursor: String) = request("/v1/changes?after=$cursor&limit=100")
+    // A full page can contain itemized orders. Keep it below the transport response limit.
+    fun download(cursor: String) = request("/v1/changes?after=$cursor&limit=8&pos=1")
     fun get(path: String) = request(path)
     private fun request(path: String, body: String? = null): HttpResult {
         val connection = URL(baseUrl + path).openConnection() as HttpURLConnection
@@ -54,7 +55,7 @@ open class NotebookApplication : Application() {
     open val backgroundSyncEnabled: Boolean get() = syncConfigured()
     // A single explicit construction point; instrumentation overrides it with an isolated database.
     open val repository: NotebookRepository by lazy {
-        NotebookRepository(Room.databaseBuilder(this, NotebookDatabase::class.java, "bookkeeping.db").addMigrations(CustomerMigration, ShoppingCatalogMigration).build()) { scheduleSync(this) }
+        NotebookRepository(Room.databaseBuilder(this, NotebookDatabase::class.java, "bookkeeping.db").addMigrations(CustomerMigration, ShoppingCatalogMigration, PosMigration, PosSyncMigration).build()) { scheduleSync(this) }
     }
     override fun onCreate() {
         super.onCreate()

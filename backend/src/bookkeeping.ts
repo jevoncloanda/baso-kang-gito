@@ -3,18 +3,20 @@ import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Database } from './database.js';
 import { catalogItem, resolveShoppingName, type CatalogItem } from './shopping-catalog.js';
 
-type Db = Kysely<Database> | Transaction<Database>;
+export type Db = Kysely<Database> | Transaction<Database>;
+import { checkout, insertPosOrder, menuItem, orderSnapshot, saveMenuItem, type MenuSnapshot, type OrderSnapshot } from './pos.js';
+
 export type Receipt = { id: string; date: string; amount: string; method: 'cash'|'transfer'; voided: boolean; createdAt?: string };
 export type RecordData = {
   id: string; kind: 'sale'|'expense'; date: string; version: number; amount: string; note: string; voided: boolean;
   channel?: string; origin?: string; entryKind?: string; customer?: string; customerId?: string | null; createdAt?: string; initialReceiptId?:string;
-  receipts?: Receipt[]; items?: { id: string; name: string; amount: string; masterId?:string }[];
+  posOrder?: OrderSnapshot; receipts?: Receipt[]; items?: { id: string; name: string; amount: string; masterId?:string }[];
 };
 export type CustomerData = {
   id: string; kind: 'customer'; name: string; phone: string; address: string; notes: string;
   archived: boolean; version: number; createdAt: string;
 };
-export type Snapshot = RecordData | CustomerData | CatalogItem;
+export type Snapshot = RecordData | CustomerData | CatalogItem | MenuSnapshot;
 export class FinancialError extends Error {
   constructor(public status: number, public code: string, public current?: Snapshot) { super(code); }
 }
@@ -36,12 +38,12 @@ export function uuid(value: unknown): string {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)) throw invalid();
   return value;
 }
-function text(value: unknown, limit: number, required = false): string {
+export function text(value: unknown, limit: number, required = false): string {
   if (value === undefined && !required) return '';
   if (typeof value !== 'string' || value.length > limit || (required && !value.trim())) throw invalid();
   return value.trim();
 }
-function object(value: unknown): { [key: string]: unknown } {
+export function object(value: unknown): { [key: string]: unknown } {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid();
   return value as { [key: string]: unknown };
 }
@@ -122,14 +124,19 @@ export async function applyOperation(db: Kysely<Database>, input: unknown) {
       if (duplicate.payload_hash!==hash) throw new FinancialError(409,'operation_reused');
       return duplicate.result;
     }
-    const before: Snapshot | undefined=await record(tx,recordId) ?? await customer(tx,recordId) ?? await catalogItem(tx,recordId);
+    const before: Snapshot | undefined=await record(tx,recordId) ?? await customer(tx,recordId) ?? await catalogItem(tx,recordId) ??
+      (op.action==='save_pos_menu_item'?await menuItem(tx,recordId):undefined);
     // Identical offline catalog creates converge on the deterministic ID, without rebasing edits.
     const sameCatalogCreate=op.action==='save_shopping_item' && version===0 && before?.kind==='shopping_item' &&
       before.name===text(data.name,200,true) && before.unit===text(data.unit,50) && !before.archived && data.archived!==true;
     if ((before?.version ?? 0)!==version && !sameCatalogCreate) throw new FinancialError(409,'version_conflict',before);
-    if (before && before.kind!=='customer' && before.kind!=='shopping_item' && before.voided) throw new FinancialError(409,'record_voided',before);
+    if (before && before.kind!=='customer' && before.kind!=='shopping_item' && before.kind!=='pos_menu_item' && before.voided) throw new FinancialError(409,'record_voided',before);
     const reason=version>0 ? text(data.reason,500,true) : 'Created';
-    if (op.action==='save_shopping_item') {
+    if (op.action==='save_pos_menu_item') {
+      if (before && before.kind!=='pos_menu_item') throw invalid();
+      await saveMenuItem(tx,recordId,data,before);
+    } else if (before?.kind==='pos_menu_item') throw invalid();
+    else if (op.action==='save_shopping_item') {
       if (before && before.kind!=='shopping_item') throw invalid();
       const name=text(data.name,200,true); const unit=text(data.unit,50);
       if (data.archived!==undefined && typeof data.archived!=='boolean') throw invalid();
@@ -164,8 +171,12 @@ export async function applyOperation(db: Kysely<Database>, input: unknown) {
       if (before) await sql`UPDATE customers SET name=${name},phone=${phone},address=${address},notes=${notes},archived=${archived},
         version=version+1,updated_at=now() WHERE id=${recordId}::uuid`.execute(tx);
       else await sql`INSERT INTO customers(id,name,phone,address,notes,archived) VALUES(${recordId}::uuid,${name},${phone},${address},${notes},${archived})`.execute(tx);
-    } else if (op.action==='save_sale') {
+    } else if (op.action==='save_sale' || op.action==='checkout_pos') {
       if (before && before.kind!=='sale') throw invalid();
+      if (before?.origin==='pos') throw new FinancialError(422,'pos_sale_locked',before);
+      const pos = op.action==='checkout_pos' ? checkout(data.order) : undefined;
+      if (pos && (before || recordId!==pos.id || data.channel!=='langsung' || data.amount!==pos.amount ||
+          data.paymentAmount!==undefined || (data.paid===false && !data.customerId))) throw invalid();
       const date=businessDate(data.date); const amount=money(data.amount);
       if (!channels.includes(String(data.channel))) throw invalid();
       const channel=String(data.channel); const kind=channel==='langsung'?'individual':'daily_aggregate';
@@ -200,9 +211,10 @@ export async function applyOperation(db: Kysely<Database>, input: unknown) {
           customer_name=${customerName},customer_id=${customerId}::uuid,note=${note},version=version+1,updated_at=now() WHERE id=${recordId}::uuid`.execute(tx);
       } else {
         if (typeof data.paid!=='boolean') throw invalid();
-        await sql`INSERT INTO sales(id,business_date,channel,origin,entry_kind,net_amount_rupiah,customer_name,customer_id,note,version)
-          VALUES(${recordId}::uuid,${date}::date,${channel},'manual',${kind},${amount}::bigint,${customerName},${customerId}::uuid,${note},1)`.execute(tx);
+        await sql`INSERT INTO sales(id,business_date,channel,origin,origin_ref,entry_kind,net_amount_rupiah,customer_name,customer_id,note,version)
+          VALUES(${recordId}::uuid,${date}::date,${channel},${pos?'pos':'manual'},${pos?.id??null},${kind},${amount}::bigint,${customerName},${customerId}::uuid,${note},1)`.execute(tx);
         if (data.paid) await addReceipt(tx,recordId,channel,{id:data.receiptId,date,amount:initial,method:data.method});
+        if (pos) await insertPosOrder(tx,recordId,pos);
       }
     } else if (op.action==='save_expense') {
       if (before && before.kind!=='expense') throw invalid();
@@ -239,6 +251,7 @@ export async function applyOperation(db: Kysely<Database>, input: unknown) {
       if (data.receiptId!==undefined) {
         const receiptId=uuid(data.receiptId);
         if (before.kind!=='sale' || !before.receipts!.some(r=>r.id===receiptId&&!r.voided)) throw invalid();
+        if (before.origin==='pos' && !before.customerId) throw new FinancialError(422,'pos_payment_locked',before);
         await sql`UPDATE receipts SET voided_at=now(),void_reason=${reason},version=version+1,updated_at=now() WHERE id=${receiptId}::uuid`.execute(tx);
         await sql`UPDATE sales SET version=version+1,updated_at=now() WHERE id=${recordId}::uuid`.execute(tx);
       } else if (before.kind==='sale') {
@@ -248,8 +261,13 @@ export async function applyOperation(db: Kysely<Database>, input: unknown) {
         await sql`UPDATE sales SET voided_at=now(),void_reason=${reason},version=version+1,updated_at=now() WHERE id=${recordId}::uuid`.execute(tx);
       } else await sql`UPDATE expense_entries SET voided_at=now(),void_reason=${reason},version=version+1,updated_at=now() WHERE id=${recordId}::uuid`.execute(tx);
     } else throw invalid();
-    const after=(await record(tx,recordId) ?? await customer(tx,recordId) ?? await catalogItem(tx,recordId))!;
-    if (!before && after.kind==='sale' && op.action==='save_sale' && data.paid===true) after.initialReceiptId=uuid(data.receiptId);
+    const after=(await record(tx,recordId) ?? await customer(tx,recordId) ?? await catalogItem(tx,recordId) ??
+      (op.action==='save_pos_menu_item'?await menuItem(tx,recordId):undefined))!;
+    if (after.kind==='sale') {
+      if (!before && data.paid===true) after.initialReceiptId=uuid(data.receiptId);
+      const order=await orderSnapshot(tx,after);
+      if (order) after.posOrder=order;
+    }
     const cursor=(BigInt(state.cursor)+1n).toString(); const result={record:after,cursor};
     await sql`INSERT INTO financial_operations(id,payload_hash,result) VALUES(${id}::uuid,${hash},${JSON.stringify(result)}::jsonb)`.execute(tx);
     await sql`INSERT INTO financial_revisions(operation_id,record_id,reason,before_record,after_record)
@@ -269,10 +287,12 @@ async function addReceipt(db: Db,saleId:string,channel:string,data:{[key:string]
   await sql`INSERT INTO receipt_allocations(id,receipt_id,sale_id,amount_rupiah) VALUES(${randomUUID()}::uuid,${id}::uuid,${saleId}::uuid,${amount}::bigint)`.execute(db);
 }
 
-export async function changes(db:Db, after:string,limit:number) {
+export async function changes(db:Db, after:string,limit:number, includePos=false) {
   if (!/^(0|[1-9][0-9]{0,17})$/.test(after) || !Number.isInteger(limit) || limit<1 || limit>100) throw invalid();
-  // Installed APKs only understand financial/customer snapshots. Catalog has its own versioned pull.
-  const rows=(await sql<{cursor:string;record:RecordData|CustomerData}>`SELECT cursor::text,record FROM sync_changes WHERE cursor>${after}::bigint
+  // Unknown snapshot kinds never reach installed APKs. Keep order and sale together in the opted-in feed.
+  const rows=(await sql<{cursor:string;record:RecordData|CustomerData|MenuSnapshot}>`SELECT cursor::text,
+    CASE WHEN ${includePos} THEN record ELSE record-'posOrder' END AS record
+    FROM sync_changes WHERE cursor>${after}::bigint AND (${includePos} OR record->>'kind' IN ('sale','expense','customer'))
     AND record->>'kind'<>'shopping_item' ORDER BY sync_changes.cursor LIMIT ${limit}`.execute(db)).rows;
   const saleIds=[...new Set(rows.flatMap(({record})=>record.kind==='sale'&&!record.initialReceiptId?[record.id]:[]))];
   if (saleIds.length) {
@@ -295,7 +315,7 @@ export async function changes(db:Db, after:string,limit:number) {
     }
   }
   // Enrich legacy snapshots for display only. Never rewrite financial snapshots or stored replay results.
-  const missingIds=[...new Set(rows.flatMap(({record})=>record.kind==='customer'?[]:[
+  const missingIds=[...new Set(rows.flatMap(({record})=>record.kind==='customer'||record.kind==='pos_menu_item'?[]:[
     ...(record.createdAt?[]:[record.id]), ...(record.receipts??[]).filter(receipt=>!receipt.createdAt).map(receipt=>receipt.id),
   ]))];
   if (missingIds.length) {
@@ -305,7 +325,7 @@ export async function changes(db:Db, after:string,limit:number) {
       UNION ALL SELECT id,'receipt',to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') FROM receipts WHERE id=ANY(${missingIds}::uuid[])`.execute(db)).rows;
     const createdAt=new Map(timestamps.map(row=>[`${row.kind}:${row.id}`,row.createdAt]));
     for (const {record} of rows) {
-      if (record.kind==='customer') continue;
+      if (record.kind==='customer'||record.kind==='pos_menu_item') continue;
       const rootTime=createdAt.get(`${record.kind}:${record.id}`);
       if (!record.createdAt && rootTime) record.createdAt=rootTime;
       for (const receipt of record.receipts??[]) {
@@ -314,7 +334,7 @@ export async function changes(db:Db, after:string,limit:number) {
       }
     }
   }
-  return {changes:rows,cursor:rows.at(-1)?.cursor??after,hasMore:rows.length===limit};
+  return {changes:rows,cursor:rows.at(-1)?.cursor??after,hasMore:rows.length===limit,...(includePos?{posVersion:1}:{})};
 }
 
 export async function recap(db:Db,from:string,to:string) {

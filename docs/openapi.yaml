@@ -81,7 +81,7 @@ paths:
   /v1/operations:
     post:
       operationId: applyFinancialOperation
-      summary: Create/correct a sale or shopping entry, record a receipt, or void a mistake
+      summary: Apply a versioned ledger, customer, menu, or POS operation
       security: [{deviceToken: []}]
       description: >-
         The operation UUID, financial mutation, audit snapshot, response and cursor commit atomically.
@@ -112,7 +112,18 @@ paths:
         name at entry (or the current master name if omitted), so offline sales retain their name even if
         the master is renamed before upload. Unchanged links retain their existing historical names.
         Archived customers can receive payments. No name-based historical linking or automatic merging occurs.
-        Event deposits, refunds, POS writes and multi-sale settlement entry are not supported.
+        save_pos_menu_item writes the sellable menu by stable UUID with name, category, price, sortOrder,
+        isAvailable and active. Archive by setting active=false. Kitchen availability is independent of future channel listings.
+        checkout_pos requires expectedVersion=0 and recordId equal to order.id. Source is direct, financial channel is
+        langsung, and amount equals the sum of price times quantity. A paid checkout records one full cash or transfer
+        receipt. An unpaid checkout requires an active customer. The order, line snapshots, single sale and optional receipt
+        commit together. Offline names and prices stay frozen even if menu entries later change or are archived.
+        Correct business or receipt dates through correct_date. Use void with a reason and includeReceipts=true when
+        linked receipts exist. A paid POS sale without a customer must be voided as a whole.
+        Orders retain their original items, with reversal and audit recorded on the linked sale.
+        Event deposits, refunds, platform POS checkout and multi-sale settlement entry are outside this contract.
+      parameters:
+        - {name: pos, in: query, schema: {type: string, enum: ['1']}, description: Include the itemized order in a POS sale response.}
       requestBody:
         required: true
         content:
@@ -173,13 +184,17 @@ paths:
       security: [{deviceToken: []}]
       description: >-
         Start after=0. Persist snapshots and returned cursor in one local transaction.
-        Only sale, expense and customer kinds are returned; catalog snapshots use /v1/shopping-items.
+        By default only sale, expense and customer kinds are returned, without itemized POS fields.
+        Clients opting in with pos=1 also receive pos_menu_item changes and a posOrder property on POS sale snapshots.
+        Begin at after=0 when first enabling this feed so existing menu entries are included.
+        The shopping catalog remains at /v1/shopping-items.
         Legacy expense transport snapshots may gain masterId references without changing stored audit/replay results.
         Follow hasMore until false. Ignore older root versions, preserve local pending writes,
         and retain tombstones. The stream is retained in full in Milestone 1; no cursor expiry.
         Legacy snapshots are enriched with root/receipt createdAt values at read time without
         changing their historical amounts, versions, dates or the stored operation replay result.
       parameters:
+        - {name: pos, in: query, schema: {type: string, enum: ['1']}}
         - {name: after, in: query, schema: {type: string, default: '0', pattern: '^[0-9]+$'}}
         - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 100}}
       responses:
@@ -192,6 +207,7 @@ paths:
                 required: [changes, cursor, hasMore]
                 properties:
                   cursor: {type: string}
+                  posVersion: {type: integer, enum: [1], description: Returned only with pos=1.}
                   hasMore: {type: boolean}
                   changes:
                     type: array
@@ -615,6 +631,7 @@ components:
         - {$ref: '#/components/schemas/Record'}
         - {$ref: '#/components/schemas/Customer'}
         - {$ref: '#/components/schemas/ShoppingCatalogItem'}
+        - {$ref: '#/components/schemas/PosMenuItem'}
       discriminator:
         propertyName: kind
         mapping:
@@ -622,6 +639,48 @@ components:
           expense: '#/components/schemas/Record'
           customer: '#/components/schemas/Customer'
           shopping_item: '#/components/schemas/ShoppingCatalogItem'
+          pos_menu_item: '#/components/schemas/PosMenuItem'
+    PosMenuItem:
+      type: object
+      required: [kind, id, name, category, price, sortOrder, isAvailable, active, version, createdAt, updatedAt]
+      properties:
+        kind: {type: string, enum: [pos_menu_item]}
+        id: {type: string, format: uuid}
+        name: {type: string, minLength: 1, maxLength: 100}
+        category: {type: string, maxLength: 50}
+        price: {$ref: '#/components/schemas/Amount'}
+        sortOrder: {type: integer, minimum: 0}
+        isAvailable: {type: boolean}
+        active: {type: boolean}
+        version: {type: integer, minimum: 1}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    PosOrder:
+      type: object
+      required: [id, source, orderNumber, serviceType, lines]
+      properties:
+        id: {type: string, format: uuid}
+        source: {type: string, enum: [direct]}
+        externalOrderId: {type: string, nullable: true, description: Reserved for future channel orders.}
+        orderNumber: {type: integer, minimum: 1, description: Device-assigned ticket label. The UUID is authoritative.}
+        label: {type: string, maxLength: 100}
+        serviceType: {type: string, enum: [DINE_IN, TAKEAWAY]}
+        note: {type: string, maxLength: 1000}
+        createdAt: {type: string, format: date-time, description: Server creation time in returned snapshots.}
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [id, menuItemId, name, price, quantity]
+            properties:
+              id: {type: string, format: uuid}
+              menuItemId: {type: string, format: uuid}
+              name: {type: string, minLength: 1, maxLength: 100}
+              price: {$ref: '#/components/schemas/Amount'}
+              quantity: {type: integer, minimum: 1, maximum: 999}
+              note: {type: string, maxLength: 200}
     ShoppingCatalogItem:
       type: object
       required: [id, kind, name, unit, archived, version, aliases]
@@ -653,13 +712,19 @@ components:
         id: {type: string, format: uuid}
         recordId: {type: string, format: uuid}
         expectedVersion: {type: integer, minimum: 0, maximum: 2147483646}
-        action: {type: string, enum: [save_sale, save_expense, add_receipt, void, save_customer, correct_date, save_shopping_item]}
+        action: {type: string, enum: [save_sale, save_expense, add_receipt, void, save_customer, correct_date, save_shopping_item, save_pos_menu_item, checkout_pos]}
         data:
           type: object
           description: save_sale needs date/channel/amount and paid for creates; paid creates need receiptId/method and may supply paymentAmount. Current clients always send customerId (nullable); new direct Bon requires an active UUID. save_customer needs name with optional phone/address/notes/archived. save_expense needs date/items (1–100). add_receipt needs id/date/amount/method. Corrections need reason (1–500 chars). void optionally targets receiptId or explicitly includes linked receipts. Items have stable UUIDs.
           properties:
             date: {type: string, format: date}
             catalogVersion: {type: integer, enum: [1]}
+            order: {$ref: '#/components/schemas/PosOrder'}
+            category: {type: string, maxLength: 50}
+            price: {$ref: '#/components/schemas/Amount'}
+            sortOrder: {type: integer, minimum: 0}
+            isAvailable: {type: boolean}
+            active: {type: boolean}
             unit: {type: string, maxLength: 50}
             channel: {type: string, enum: [langsung, gofood, grabfood, shopeefood, gofood_mamat, gofood_gito]}
             amount: {$ref: '#/components/schemas/Amount'}
@@ -705,6 +770,7 @@ components:
         channel: {type: string, enum: [langsung, gofood, grabfood, shopeefood, gofood_mamat, gofood_gito]}
         initialReceiptId: {type: string, format: uuid, description: Optional ID of the receipt created atomically with the sale, derived from its creation revision. Presentation metadata only; later payments never acquire this relationship.}
         origin: {type: string, enum: [manual, pos]}
+        posOrder: {$ref: '#/components/schemas/PosOrder'}
         entryKind: {type: string, enum: [individual, daily_aggregate]}
         customer: {type: string}
         customerId: {type: string, format: uuid, nullable: true, description: Stable explicit Master Customer link. Missing on legacy snapshots; customer remains the historical name snapshot.}
